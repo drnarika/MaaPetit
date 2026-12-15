@@ -738,6 +738,12 @@ export default {
     themeSystem: 'システムに従う',
     showOptionPreview: 'オプションプレビューを表示',
     showOptionPreviewHint: 'タスクリストにオプションのクイックプレビューを表示します',
+    interfaceMotionEnabled: 'インターフェースのマイクロモーション',
+    interfaceMotionEnabledHint:
+      'ボタンの押下、ページ切り替え、スイッチの移動などの軽量なトランジションを有効にします。OSの「視覚効果を減らす」設定が常に優先されます。',
+    showAssistDisabledIndicator: '常駐アシストの赤点表示',
+    showAssistDisabledIndicatorHint:
+      '常駐アシストがオフのとき、左側ナビゲーションの項目の横に赤いドットを表示します。',
     openLogDir: 'ログフォルダを開く',
     // カスタムアクセント
     customAccents: 'カスタムアクセント',
@@ -2085,7 +2091,7 @@ export default {
     configure: '設定',
     collapse: '閉じる',
     clickToConfigure: 'クリックして常駐機能を選択',
-    masterTooltip: '選択したすべての常駐アシスト機能を一括で開始／停止します。下の「設定」をクリックして項目を選択してください',
+    masterTooltip: '選択したすべての常駐アシスト機能を一括で開始／停止します。',
     selectedSummary: '{{selected}}/{{total}} 件選択中 · 一括スイッチで開始／停止',
     selectedCountShort: '{{selected}}/{{total}} 件有効',
     noneSelectedHint: '機能が未選択です。下の設定から選択してください',
@@ -2902,6 +2908,23 @@ export default {
     unselectAll: 'すべて解除',
     selectAllCategory: 'このカテゴリを全選択',
     categoryCompleted: 'このカテゴリのレシピはすべて解放済みです！',
+    applianceAnyCard: '器具不問',
+    staminaShort: '体力',
+    materialPriceLabel: '材料費',
+    coinsUnit: 'コイン',
+    staminaPerCoinUnit: '体力/コイン',
+    costFollowsBase: '材料費 元の料理に準拠',
+    miracleEmptyHint: '任意の{{tag}}調理時に確率発生',
+    mysteriousEmptyHint: '特殊な組み合わせで確率生成',
+    sourceQuest: 'クエスト',
+    sourceStarGiftDay: '星礼祭',
+    sourceBirthday: '{{name}}誕生日',
+    slotQualityTitle: '{{slot}}（{{quality}}）',
+    listColDish: '料理',
+    listColIngredients: '必要食材',
+    listColStamina: '回復体力',
+    listColCostEff: '材料費 / 効率',
+    listColOwned: '収集',
   },
   redesign: {
     nav: {
@@ -3375,7 +3398,7 @@ export default {
           filteredSpecies: '今月の「{{name}}」',
           noSpecies: '識別なし',
           identifiedSpecies: '累計 {{n}} 種の魚を識別済み',
-          filterHint: '下の魚種タグをクリックすると、いつでも切り替え・解除できます',
+          filterHint: '魚種タグをクリックすると生物図鑑の詳細を表示します（未収録の魚種はクリックで絞り込み）。ダブルクリックで絞り込みの切替・解除を行います',
         },
         empty: {
           title: '釣り統計の記録はまだありません',
@@ -3430,6 +3453,8 @@ export default {
           clearFishFilter: '魚種の絞り込みを解除',
           daySpecies: '当日の釣果魚種まとめ',
           chipTitle: '{{name}} · 加重単価 約 {{unit}} コイン（1★{{p1}} / 2★{{p2}} / 3★{{p3}}）· ×{{qty}} 約 {{total}} コイン',
+          chipHintMapped: 'クリックで生物図鑑の詳細を表示、ダブルクリックでこの魚種に絞り込み',
+          chipHintUnmapped: 'クリックでこの魚種に絞り込み',
           unidentifiedName: '名前未識別',
         },
         sessions: {

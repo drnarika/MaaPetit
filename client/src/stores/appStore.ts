@@ -113,6 +113,7 @@ import {
   patchWebUILayout,
 } from '@/services/appearanceStorage';
 import { isTauri } from '@/utils/paths';
+import { saveLastPage } from '@/utils/pageMemory';
 import {
   convertPresetOptionValue,
   generateId,
@@ -566,6 +567,8 @@ export const useAppStore = create<AppState>()(
     backgroundImage: undefined,
     backgroundOpacity: 50,
     confirmBeforeDelete: false,
+    interfaceMotionEnabled: true,
+    showAssistDisabledIndicator: true,
     maxLogsPerInstance: DEFAULT_MAX_LOGS_PER_INSTANCE,
     autoClearLogsOnLaunch: true,
     logRetentionDays: DEFAULT_LOG_RETENTION_DAYS,
@@ -613,6 +616,8 @@ export const useAppStore = create<AppState>()(
       if (!isTauri()) patchWebUIAppearance({ backgroundOpacity: clamped });
     },
     setConfirmBeforeDelete: (enabled) => set({ confirmBeforeDelete: enabled }),
+    setInterfaceMotionEnabled: (enabled) => set({ interfaceMotionEnabled: enabled }),
+    setShowAssistDisabledIndicator: (enabled) => set({ showAssistDisabledIndicator: enabled }),
     setMaxLogsPerInstance: (value) => {
       set({
         maxLogsPerInstance: Math.max(100, Math.min(10000, Math.floor(value))),
@@ -734,7 +739,7 @@ export const useAppStore = create<AppState>()(
     globalHotkeyError: null,
     setGlobalHotkeyError: (err) => set({ globalHotkeyError: err }),
 
-    // 当前页面
+    // 当前页面（浏览器端刷新后会等 interface 加载完成再恢复 sessionStorage 中的页面）
     currentPage: 'main',
     setCurrentPage: (page) => set({ currentPage: page }),
 
@@ -1774,6 +1779,8 @@ export const useAppStore = create<AppState>()(
         backgroundImage: effectiveBgImage,
         backgroundOpacity: effectiveBgOpacity,
         confirmBeforeDelete: config.settings.confirmBeforeDelete ?? false,
+        interfaceMotionEnabled: config.settings.interfaceMotionEnabled ?? true,
+        showAssistDisabledIndicator: config.settings.showAssistDisabledIndicator ?? true,
         maxLogsPerInstance: config.settings.maxLogsPerInstance ?? DEFAULT_MAX_LOGS_PER_INSTANCE,
         autoClearLogsOnLaunch: config.settings.autoClearLogsOnLaunch ?? true,
         ...resolveLogRetentionPolicy(
@@ -3040,6 +3047,8 @@ function generateConfig(): MxuConfig {
           backgroundImage: ba?.backgroundImage ?? state.backgroundImage,
           backgroundOpacity: ba?.backgroundOpacity ?? state.backgroundOpacity,
           confirmBeforeDelete: state.confirmBeforeDelete,
+          interfaceMotionEnabled: state.interfaceMotionEnabled,
+          showAssistDisabledIndicator: state.showAssistDisabledIndicator,
           maxLogsPerInstance: state.maxLogsPerInstance,
           autoClearLogsOnLaunch: state.autoClearLogsOnLaunch,
           logRetentionDays: state.logRetentionDays,
@@ -3294,6 +3303,13 @@ useAppStore.subscribe(
   },
 );
 
+// 页面记忆：浏览器 Web 端把根页面记入 sessionStorage，仅同一标签页 F5 刷新后恢复；
+// 桌面 Tauri 端与关闭重开标签页不持久化，始终回到默认主界面。
+useAppStore.subscribe(
+  (state) => state.currentPage,
+  (page) => saveLastPage(page),
+);
+
 // 订阅需要保存的状态变化
 // WebUI 模式下外观、布局及当前选中的 Tab 已独立存 localStorage，不参与 config 保存订阅
 useAppStore.subscribe(
@@ -3320,6 +3336,8 @@ useAppStore.subscribe(
         connectionPanelExpanded: state.connectionPanelExpanded,
       }),
       confirmBeforeDelete: state.confirmBeforeDelete,
+      interfaceMotionEnabled: state.interfaceMotionEnabled,
+      showAssistDisabledIndicator: state.showAssistDisabledIndicator,
       maxLogsPerInstance: state.maxLogsPerInstance,
       autoClearLogsOnLaunch: state.autoClearLogsOnLaunch,
       logRetentionDays: state.logRetentionDays,

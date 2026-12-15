@@ -738,6 +738,12 @@ export default {
     themeSystem: 'System',
     showOptionPreview: 'Show Option Preview',
     showOptionPreviewHint: 'Display quick preview of options in the task list',
+    interfaceMotionEnabled: 'Interface micro-motion',
+    interfaceMotionEnabledHint:
+      'Enable subtle button, page-switch, and switch-relocation transitions. Your system Reduce motion setting always takes precedence.',
+    showAssistDisabledIndicator: 'Resident Assist red-dot indicator',
+    showAssistDisabledIndicatorHint:
+      'Show a red dot beside Resident Assist in the left navigation while it is off.',
     openLogDir: 'Open Log Directory',
     // Custom accents
     customAccents: 'Custom Accents',
@@ -2087,8 +2093,7 @@ export default {
     configure: 'Configure',
     collapse: 'Hide',
     clickToConfigure: 'Click to pick resident features',
-    masterTooltip:
-      'Toggle all selected Resident Assist features at once; click Configure below to pick items',
+    masterTooltip: 'Toggle all selected Resident Assist features at once.',
     selectedSummary: '{{selected}}/{{total}} selected · Master toggle',
     selectedCountShort: '{{selected}}/{{total}} enabled',
     noneSelectedHint: 'No features selected — configure below first',
@@ -2942,6 +2947,23 @@ export default {
     unselectAll: 'Unselect All',
     selectAllCategory: 'Select All',
     categoryCompleted: 'All recipes in this category unlocked!',
+    applianceAnyCard: 'Any Appliance',
+    staminaShort: 'Stamina',
+    materialPriceLabel: 'Mat. Cost',
+    coinsUnit: 'Coins',
+    staminaPerCoinUnit: 'Stam/Coin',
+    costFollowsBase: 'Cost follows base dish',
+    miracleEmptyHint: 'Chance when cooking any {{tag}}',
+    mysteriousEmptyHint: 'Chance from unusual pairings',
+    sourceQuest: 'Quest',
+    sourceStarGiftDay: 'Starry Day',
+    sourceBirthday: '{{name}} B-day',
+    slotQualityTitle: '{{slot}} ({{quality}})',
+    listColDish: 'Dish',
+    listColIngredients: 'Ingredients',
+    listColStamina: 'Stamina',
+    listColCostEff: 'Cost / Ratio',
+    listColOwned: 'Owned',
   },
   redesign: {
     nav: {
@@ -3416,7 +3438,7 @@ export default {
           filteredSpecies: '“{{name}}” this month',
           noSpecies: 'None identified yet',
           identifiedSpecies: '{{n}} species identified so far',
-          filterHint: 'Click a species tag below to switch or clear the filter',
+          filterHint: 'Click a species tag to view its Creature Handbook details (unlisted species filter on single click); double-click to toggle or clear the filter',
         },
         empty: {
           title: 'No fishing stats yet',
@@ -3471,6 +3493,8 @@ export default {
           clearFishFilter: 'Clear species filter',
           daySpecies: 'Species caught today',
           chipTitle: '{{name}} · weighted unit price ≈ {{unit}} coins (1★{{p1}} / 2★{{p2}} / 3★{{p3}}) · ×{{qty}} ≈ {{total}} coins',
+          chipHintMapped: 'Click to view Creature Handbook details, double-click to filter by this species',
+          chipHintUnmapped: 'Click to filter by this species',
           unidentifiedName: 'Unrecognized name',
         },
         sessions: {

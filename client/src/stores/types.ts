@@ -60,24 +60,23 @@ export interface LogEntry {
 
 export type Theme = 'light' | 'dark' | 'system';
 export type Language = 'system' | 'zh-CN' | 'zh-TW' | 'en-US' | 'ja-JP' | 'ko-KR' | 'vi-VN';
-export type PageView =
-  | 'main'
-  | 'settings'
-  | 'statistics'
-  | 'blessing'
-  | 'exploration'
-  | 'resonance'
-  | 'wardrobe'
-  | 'routes'
-  | 'aggregator'
-  | 'crop'
-  | 'flower'
-  | 'cooking'
-  | 'neighbor'
-  | 'creature'
-  | 'starsea'
-  | 'assist'
-  | 'album';
+/** 当前可用根页面。运行期用于校验「页面记忆」中保存的页面是否仍然存在。 */
+export const PAGE_VIEWS = [
+  'main',
+  'settings',
+  'statistics',
+  'aggregator',
+  'crop',
+  'flower',
+  'cooking',
+  'neighbor',
+  'creature',
+  'starsea',
+  'assist',
+  'album',
+] as const;
+
+export type PageView = (typeof PAGE_VIEWS)[number];
 
 // 定时执行状态信息
 export interface ScheduleExecutionInfo {
@@ -211,6 +210,12 @@ export interface AppState {
   backgroundOpacity: number;
   /** 删除等危险操作是否需要二次确认 */
   confirmBeforeDelete: boolean;
+  /** 界面轻动效；系统的减少动态效果设置始终优先 */
+  interfaceMotionEnabled: boolean;
+  setInterfaceMotionEnabled: (enabled: boolean) => void;
+  /** 常驻辅助关闭时在左侧导航显示红点 */
+  showAssistDisabledIndicator: boolean;
+  setShowAssistDisabledIndicator: (enabled: boolean) => void;
   /** 每个实例最多保留的日志条数（超出自动丢弃最旧的） */
   maxLogsPerInstance: number;
   autoClearLogsOnLaunch: boolean;

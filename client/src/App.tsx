@@ -86,6 +86,7 @@ import {
   showWindow,
 } from '@/utils/windowUtils';
 import { resolveRestoredWindowBounds } from '@/utils/windowBounds';
+import { loadLastPage } from '@/utils/pageMemory';
 import { LoadingScreen } from './components/app';
 import { useAggregatorItemSubscriptionNotifier } from '@/utils/useAggregatorItemSubscriptionNotifier';
 import { useAggregatorVegetablePriceSubscriptionNotifier } from '@/utils/useAggregatorVegetablePriceSubscriptionNotifier';
@@ -98,6 +99,18 @@ import { startGlobalCallbackListener } from './components/connection/callbackCac
 import { defaultConfig, defaultWindowSize, isValidMxuConfig } from '@/types/config';
 
 const log = loggers.app;
+
+const NON_TEXT_INPUT_TYPES = new Set([
+  'button',
+  'checkbox',
+  'color',
+  'file',
+  'image',
+  'radio',
+  'range',
+  'reset',
+  'submit',
+]);
 
 type LoadingState = 'loading' | 'success' | 'error';
 
@@ -229,6 +242,7 @@ function App() {
     setLockedSecretStatus,
     createInstance,
     theme,
+    interfaceMotionEnabled,
     currentPage,
     setCurrentPage,
     projectInterface,
@@ -268,6 +282,7 @@ function App() {
       setLockedSecretStatus: state.setLockedSecretStatus,
       createInstance: state.createInstance,
       theme: state.theme,
+      interfaceMotionEnabled: state.interfaceMotionEnabled,
       currentPage: state.currentPage,
       setCurrentPage: state.setCurrentPage,
       projectInterface: state.projectInterface,
@@ -909,6 +924,12 @@ function App() {
       }
       log.info('加载完成, 项目:', result.interface.name);
       setLoadingState('success');
+      // 浏览器 Web 端刷新后恢复当前标签页页面；必须等 interface / 配置加载完成，
+      // 避免初始化或报错阶段被 settings / statistics 页面绕过 LoadingScreen。
+      if (!isTauri()) {
+        const lastPage = loadLastPage();
+        if (lastPage) setCurrentPage(lastPage);
+      }
       // 完成配置加载后，允许后续状态变更自动保存
       setConfigPersistenceReady(true);
       if (migratedFlows.length > 0) {
@@ -1271,6 +1292,14 @@ function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (interfaceMotionEnabled) {
+      delete document.documentElement.dataset.mpMotion;
+    } else {
+      document.documentElement.dataset.mpMotion = 'off';
+    }
+  }, [interfaceMotionEnabled]);
+
   // 主题变化时更新 DOM
   useEffect(() => {
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -1403,7 +1432,11 @@ function App() {
       if (!el) return false;
       // 输入场景不触发（避免在输入框/文本编辑时误触）
       const tag = el.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+      if (tag === 'input') {
+        const type = (el as HTMLInputElement).type?.toLowerCase() ?? '';
+        return !NON_TEXT_INPUT_TYPES.has(type);
+      }
+      if (tag === 'textarea' || tag === 'select') return true;
       if (el.isContentEditable) return true;
       const role = el.getAttribute?.('role');
       if (role === 'textbox') return true;
@@ -1501,10 +1534,9 @@ function App() {
         if (next) {
           const hasAny = explorationFeatures.some(({ key }) => !!store.explorationSettings[key]);
           if (!hasAny) {
-            toast.warning(t('residentAssist.toastNoneSelected'), {
-              id: 'dialogue-hotkey-toggle',
-            });
-            return;
+            for (const feature of explorationFeatures) {
+              store.setExplorationFeature(feature.key, feature.defaultValue);
+            }
           }
           setExplorationEnabled(true);
         } else {
@@ -1592,10 +1624,9 @@ function App() {
         if (next) {
           const hasAny = explorationFeatures.some(({ key }) => !!store.explorationSettings[key]);
           if (!hasAny) {
-            toast.warning(t('residentAssist.toastNoneSelected'), {
-              id: 'dialogue-hotkey-toggle',
-            });
-            return;
+            for (const feature of explorationFeatures) {
+              store.setExplorationFeature(feature.key, feature.defaultValue);
+            }
           }
           setExplorationEnabled(true);
         } else {

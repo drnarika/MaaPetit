@@ -738,6 +738,12 @@ export default {
     themeSystem: '시스템 설정',
     showOptionPreview: '옵션 미리보기 표시',
     showOptionPreviewHint: '작업 목록에 옵션의 빠른 미리보기를 표시합니다',
+    interfaceMotionEnabled: '인터페이스 마이크로 모션',
+    interfaceMotionEnabledHint:
+      '버튼 누름, 페이지 전환과 스위치 위치 복귀 같은 가벼운 전환을 사용합니다. 시스템의 동작 줄이기 설정이 항상 우선합니다.',
+    showAssistDisabledIndicator: '상주 어시스트 빨간 점 알림',
+    showAssistDisabledIndicatorHint:
+      '상주 어시스트가 꺼져 있을 때 왼쪽 탐색 메뉴 항목 옆에 빨간 점을 표시합니다.',
     openLogDir: '로그 폴더 열기',
     // 사용자 지정 강조 색상
     customAccents: '사용자 지정 강조 색상',
@@ -2073,7 +2079,7 @@ export default {
     configure: '설정',
     collapse: '접기',
     clickToConfigure: '클릭하여 상시 기능 선택',
-    masterTooltip: '선택한 모든 상시 어시스트 기능을 한 번에 켜고 끕니다. 아래 \'설정\'을 눌러 세부 항목을 선택하세요',
+    masterTooltip: '선택한 모든 상시 어시스트 기능을 한 번에 켜고 끕니다.',
     selectedSummary: '{{selected}}/{{total}}개 선택됨 · 통합 스위치',
     selectedCountShort: '{{selected}}/{{total}}개 활성',
     noneSelectedHint: '선택된 항목이 없습니다. 아래에서 먼저 설정하세요',
@@ -2890,6 +2896,23 @@ export default {
     unselectAll: '전체 선택 해제',
     selectAllCategory: '분류 전체 선택',
     categoryCompleted: '이 분류의 레시피를 모두 해금했습니다!',
+    applianceAnyCard: '조리기구 무관',
+    staminaShort: '체력',
+    materialPriceLabel: '재료비',
+    coinsUnit: '코인',
+    staminaPerCoinUnit: '체력/코인',
+    costFollowsBase: '재료비 원요리 기준',
+    miracleEmptyHint: '임의의 {{tag}} 조리 시 확률 발동',
+    mysteriousEmptyHint: '특수 조합 시 확률 생성',
+    sourceQuest: '퀘스트',
+    sourceStarGiftDay: '별선물절',
+    sourceBirthday: '{{name}} 생일',
+    slotQualityTitle: '{{slot}} ({{quality}})',
+    listColDish: '요리',
+    listColIngredients: '필요 재료',
+    listColStamina: '체력 회복',
+    listColCostEff: '재료비 / 효율',
+    listColOwned: '수집',
   },
   redesign: {
     nav: {
@@ -3363,7 +3386,7 @@ export default {
           filteredSpecies: '이번 달 「{{name}}」',
           noSpecies: '식별된 어종 없음',
           identifiedSpecies: '누적 {{n}}종 식별',
-          filterHint: '아래 어종 태그를 클릭해 언제든 필터를 바꾸거나 해제할 수 있습니다',
+          filterHint: '어종 태그를 클릭하면 생물 도감 상세를 엽니다(미수록 어종은 클릭으로 필터링). 더블클릭으로 필터를 전환하거나 해제합니다',
         },
         empty: {
           title: '낚시 통계 기록이 없습니다',
@@ -3418,6 +3441,8 @@ export default {
           clearFishFilter: '어종 필터 해제',
           daySpecies: '당일 어획 어종 요약',
           chipTitle: '{{name}} · 가중 단가 약 {{unit}}코인 (1★{{p1}} / 2★{{p2}} / 3★{{p3}}) · ×{{qty}} 약 {{total}}코인',
+          chipHintMapped: '클릭하여 생물 도감 상세 보기, 더블클릭하여 이 어종으로 필터링',
+          chipHintUnmapped: '클릭하여 이 어종으로 필터링',
           unidentifiedName: '이름 미인식',
         },
         sessions: {
