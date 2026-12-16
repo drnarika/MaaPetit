@@ -312,6 +312,184 @@
         "MaaPetit_CoastalFishing": {"custom_action_param": {"star_code": "{star_code}"}}
       }
     },
+    "CoastalFishing_VitalityCleanup": {
+      "type": "switch",
+      "label": "$option.CoastalFishing_VitalityCleanup.label",
+      "description": "$option.CoastalFishing_VitalityCleanup.description",
+      "default_case": "No",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.common.on",
+          "option": [
+            "CoastalFishing_VitalityCleanupKeepUndonated",
+            "CoastalFishing_VitalityCleanupKeepStarMin",
+            "CoastalFishing_VitalityCleanupKeepRarityMin",
+            "CoastalFishing_VitalityCleanupStopMode"
+          ],
+          "pipeline_override": {
+            "MaaPetit_CoastalFishing": {
+              "custom_action_param": {
+                "vitality_cleanup": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.common.off",
+          "pipeline_override": {
+            "MaaPetit_CoastalFishing": {
+              "custom_action_param": {
+                "vitality_cleanup": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CoastalFishing_VitalityCleanupKeepUndonated": {
+      "type": "switch",
+      "label": "$option.BagCleanup_KeepUndonated.label",
+      "description": "$option.BagCleanup_KeepUndonated.description",
+      "default_case": "Yes",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.common.on_recommended",
+          "pipeline_override": {
+            "MaaPetit_CoastalFishing": {
+              "custom_action_param": {
+                "vitality_cleanup_keep_undonated": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.common.off",
+          "pipeline_override": {
+            "MaaPetit_CoastalFishing": {
+              "custom_action_param": {
+                "vitality_cleanup_keep_undonated": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CoastalFishing_VitalityCleanupKeepStarMin": {
+      "type": "select",
+      "label": "$option.BagCleanup_KeepStarMin.label",
+      "description": "$option.BagCleanup_KeepStarMin.description",
+      "default_case": "star3",
+      "cases": [
+        {
+          "name": "none",
+          "label": "$option.BagCleanup_KeepStarMin.none",
+          "pipeline_override": {
+            "MaaPetit_CoastalFishing": {
+              "custom_action_param": {
+                "vitality_cleanup_keep_star_min": 0
+              }
+            }
+          }
+        },
+        {
+          "name": "star3",
+          "label": "$option.BagCleanup_KeepStarMin.star3",
+          "pipeline_override": {
+            "MaaPetit_CoastalFishing": {
+              "custom_action_param": {
+                "vitality_cleanup_keep_star_min": 3
+              }
+            }
+          }
+        },
+        {
+          "name": "star2",
+          "label": "$option.BagCleanup_KeepStarMin.star2",
+          "pipeline_override": {
+            "MaaPetit_CoastalFishing": {
+              "custom_action_param": {
+                "vitality_cleanup_keep_star_min": 2
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CoastalFishing_VitalityCleanupKeepRarityMin": {
+      "type": "select",
+      "label": "$option.BagCleanup_KeepRarityMin.label",
+      "description": "$option.BagCleanup_KeepRarityMin.description",
+      "default_case": "gold",
+      "cases": [
+        {
+          "name": "none",
+          "label": "$option.BagCleanup_KeepRarityMin.none",
+          "pipeline_override": {
+            "MaaPetit_CoastalFishing": {
+              "custom_action_param": {
+                "vitality_cleanup_keep_rarity_min": "none"
+              }
+            }
+          }
+        },
+        {
+          "name": "gold",
+          "label": "$option.BagCleanup_KeepRarityMin.gold",
+          "pipeline_override": {
+            "MaaPetit_CoastalFishing": {
+              "custom_action_param": {
+                "vitality_cleanup_keep_rarity_min": "gold"
+              }
+            }
+          }
+        },
+        {
+          "name": "purple",
+          "label": "$option.BagCleanup_KeepRarityMin.purple",
+          "pipeline_override": {
+            "MaaPetit_CoastalFishing": {
+              "custom_action_param": {
+                "vitality_cleanup_keep_rarity_min": "purple"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CoastalFishing_VitalityCleanupStopMode": {
+      "type": "select",
+      "label": "$option.BagCleanup_StopMode.label",
+      "description": "$option.BagCleanup_StopMode.description",
+      "default_case": "all",
+      "cases": [
+        {
+          "name": "all",
+          "label": "$option.BagCleanup_StopMode.all",
+          "pipeline_override": {
+            "MaaPetit_CoastalFishing": {
+              "custom_action_param": {
+                "vitality_cleanup_stop_mode": "all"
+              }
+            }
+          }
+        },
+        {
+          "name": "vitality_high",
+          "label": "$option.BagCleanup_StopMode.vitality_high",
+          "pipeline_override": {
+            "MaaPetit_CoastalFishing": {
+              "custom_action_param": {
+                "vitality_cleanup_stop_mode": "vitality_high"
+              }
+            }
+          }
+        }
+      ]
+    },
     "CoastalFishing_AutoRadiantScreenshot": {
       "type": "switch",
       "advanced": true,
@@ -1615,6 +1793,7 @@
         "CoastalFishing_CustomStop",
         "CoastalFishing_NoCatchStop",
         "CoastalFishing_AutoRecover",
+        "CoastalFishing_VitalityCleanup",
         "CoastalFishing_IntervalNotify",
         "CoastalFishing_TargetQuality",
         "CoastalFishing_CastStrategy",

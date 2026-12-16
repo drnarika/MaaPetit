@@ -6,6 +6,8 @@ export type AutoConnectPhase = 'idle' | 'searching' | 'connecting' | 'loading_re
 export interface TaskStartOptions extends TaskRunFilterOptions {
   /** 自动连接阶段变化回调（用于 UI 状态更新） */
   onPhaseChange?: (phase: AutoConnectPhase) => void;
+  /** 内部循环续跑标记：保留当前轮次计数，不重置循环状态 */
+  preserveQueueLoop?: boolean;
 }
 
 /**
