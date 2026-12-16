@@ -463,20 +463,24 @@ def make_coast_visible_checker(
     return _check
 
 
-def detect_offscreen_player_dir(
-    runtime: Runtime, map_frame: Frame, *, player_name: str | None = None, horizontal_scale: float = 1.0,
-) -> str | None:
-    """检测 `M` 地图四向边缘离屏方向标签（`◀`西 / `▶`东 / `▲`北 / `▼`南）。"""
+def extract_offscreen_player_hint(
+    runtime: Runtime,
+    map_frame: Frame,
+    *,
+    player_name: str | None = None,
+    horizontal_scale: float = 1.0,
+) -> tuple[str | None, str | None]:
+    """检测 `M` 地图四向边缘离屏方向标签（如 `◀长息`），返回 `(direction, discovered_name)`。"""
     hits = _safe_ocr(runtime, (0, 55, 1280, 445), map_frame)
     if not hits:
-        return None
+        return (None, None)
     hs = clamp_hs(horizontal_scale)
     sx, sy = 1280.0 / float(max(1, map_frame.shape[1])), 720.0 / float(max(1, map_frame.shape[0]))
     west_hi, west_lo = hud_x(72, hs), hud_x(115, hs)
     east_lo, east_hi = hud_x(1165, hs), hud_x(1208, hs)
     target = _clean_token(player_name) if player_name else ""
     lead = target[0] if target else ""
-    fallback: str | None = None
+    fallback: tuple[str, str | None] | None = None
     for hit in hits:
         raw = "".join(hit.text.split())
         if not raw:
@@ -494,11 +498,30 @@ def detect_offscreen_player_dir(
             edge = "south"
         if edge is None:
             continue
+        tok = _clean_token(raw)
+        cand_name = tok if (tok and not _is_excluded_name(tok, max_len=10)) else None
         if target and (target in raw or lead in raw):
-            return edge
+            return (edge, target)
         if fallback is None and any(g in raw for g in _ALL_GLYPHS):
-            fallback = edge
-    return fallback
+            fallback = (edge, cand_name)
+    return fallback if fallback is not None else (None, None)
+
+
+def detect_offscreen_player_dir(
+    runtime: Runtime,
+    map_frame: Frame,
+    *,
+    player_name: str | None = None,
+    horizontal_scale: float = 1.0,
+) -> str | None:
+    """检测 `M` 地图四向边缘离屏方向标签（`◀`西 / `▶`东 / `▲`北 / `▼`南）。"""
+    direction, _ = extract_offscreen_player_hint(
+        runtime,
+        map_frame,
+        player_name=player_name,
+        horizontal_scale=horizontal_scale,
+    )
+    return direction
 
 
 def _extract_overhead_player_name(runtime: Runtime, frame: Frame) -> str | None:
@@ -530,22 +553,48 @@ def _scan_map_player(
                 if not _is_excluded_map_pos(pt[0] * sx, pt[1] * sy, hs):
                     return ((round(pt[0] * sx, 1), round(pt[1] * sy + MAP_NAME_TO_FEET_DY, 1)), "name", clean_cached)
 
-    # 未缓存昵称时仅在亮橙箭头 125px 邻域内自动发现，防误缓存固定地标/NPC。
-    if not clean_cached and arrow_xy is not None and hits:
-        near = []
-        for hit in hits:
-            tok = _clean_token(hit.text)
-            if _is_excluded_name(tok, max_len=10):
-                continue
-            pt = hit.center
-            cx, cy = float(pt[0] * sx), float(pt[1] * sy)
-            if not _is_excluded_map_pos(cx, cy, hs):
-                dist = math.hypot(cx - arrow_xy[0], cy - arrow_xy[1])
-                if dist <= 125.0:
-                    near.append((dist, tok, cx, cy))
-        if near:
-            _, tok, cx, cy = min(near, key=lambda it: it[0])
-            return ((round(cx, 1), round(cy + MAP_NAME_TO_FEET_DY, 1)), "name", tok)
+    # 未缓存昵称时：优先在亮橙箭头 125px 邻域内自动发现，防误缓存固定地标/NPC；
+    # 好友星球等无亮橙箭头的地图若主视口内仅有唯一非排除文本标签（如角色头顶昵称），也可直接识别。
+    if not clean_cached and hits:
+        if arrow_xy is not None:
+            near = []
+            for hit in hits:
+                tok = _clean_token(hit.text)
+                if _is_excluded_name(tok, max_len=10):
+                    continue
+                pt = hit.center
+                cx, cy = float(pt[0] * sx), float(pt[1] * sy)
+                if not _is_excluded_map_pos(cx, cy, hs):
+                    dist = math.hypot(cx - arrow_xy[0], cy - arrow_xy[1])
+                    if dist <= 125.0:
+                        near.append((dist, tok, cx, cy))
+            if near:
+                _, tok, cx, cy = min(near, key=lambda it: it[0])
+                return ((round(cx, 1), round(cy + MAP_NAME_TO_FEET_DY, 1)), "name", tok)
+        else:
+            unique_cands: list[tuple[str, float, float]] = []
+            for hit in hits:
+                raw = "".join(hit.text.split())
+                if any(g in raw for g in _ALL_GLYPHS):
+                    continue
+                score = float(getattr(hit, "score", 1.0))
+                if score < 0.88:
+                    continue
+                box = getattr(hit, "box", None)
+                if box is not None and len(box) == 4:
+                    bw, bh = float(box[2]) * sx, float(box[3]) * sy
+                    if not (16.0 <= bw <= 220.0 and 10.0 <= bh <= 38.0):
+                        continue
+                tok = _clean_token(raw)
+                if _is_excluded_name(tok, max_len=10):
+                    continue
+                pt = hit.center
+                cx, cy = float(pt[0] * sx), float(pt[1] * sy)
+                if not _is_excluded_map_pos(cx, cy, hs) and 100.0 <= cx <= 1180.0 and 96.0 <= cy <= 468.0:
+                    unique_cands.append((tok, cx, cy))
+            if len(unique_cands) == 1:
+                tok, cx, cy = unique_cands[0]
+                return ((round(cx, 1), round(cy + MAP_NAME_TO_FEET_DY, 1)), "name", tok)
     return (arrow_xy, "arrow", clean_cached or None) if arrow_xy is not None else (None, None, clean_cached or None)
 
 
@@ -662,8 +711,15 @@ class _MapSpiralScanner:
         else:
             self._record_edge(direction)
 
+        hs_cur = horizontal_scale_of(self.runtime)
+        if not self.name:
+            _, hinted_name = extract_offscreen_player_hint(
+                self.runtime, nxt, player_name=None, horizontal_scale=hs_cur,
+            )
+            if hinted_name:
+                self.name = hinted_name
         hit_xy, hit_mode, self.name = _scan_map_player(
-            self.runtime, nxt, cached_name=self.name, horizontal_scale=horizontal_scale_of(self.runtime),
+            self.runtime, nxt, cached_name=self.name, horizontal_scale=hs_cur,
         )
         if hit_xy is not None:
             return _StepFound(xy=hit_xy, mode=hit_mode)
@@ -694,10 +750,14 @@ class _MapSpiralScanner:
 
     def scan_offscreen_hint(self) -> _MapLocateResult | None:
         """Phase A：四向边缘离屏方向标签优先滑行（最多 3 步覆盖扩建大岛，撞边即停）。"""
-        hint_dir = detect_offscreen_player_dir(
-            self.runtime, self.cur, player_name=self.name,
+        hint_dir, hinted_name = extract_offscreen_player_hint(
+            self.runtime,
+            self.cur,
+            player_name=self.name,
             horizontal_scale=horizontal_scale_of(self.runtime),
         )
+        if hinted_name and not self.name:
+            self.name = hinted_name
         if hint_dir is None or hint_dir not in _SWIPE_BY_DIR:
             return None
         for _ in range(3):
@@ -963,6 +1023,120 @@ def _navigate_npc_coast_fallback(
         adapter.release()
 
 
+def _pan_map_for_ocean(
+    runtime: Runtime,
+    map_frame: Frame,
+    player_xy: tuple[float, float],
+    *,
+    cached_name: str | None,
+    swipes: list[str],
+) -> tuple[Frame, tuple[float, float], _MapCoastBearing | None, float | None, bool]:
+    """当角色位于当前 M 地图视口偏边区域且暂未见外海时，朝近边补滑 1~2 步以拉入外海并重算方位。"""
+    if not callable(getattr(runtime, "swipe", None)):
+        return (map_frame, player_xy, None, None, True)
+    px, py = float(player_xy[0]), float(player_xy[1])
+    dirs: list[str] = []
+    if px < 520.0:
+        dirs.append("west")
+    elif px > 760.0:
+        dirs.append("east")
+    if py < 210.0:
+        dirs.append("north")
+    elif py > 360.0:
+        dirs.append("south")
+    if not dirs:
+        return (map_frame, player_xy, None, None, True)
+
+    cur = map_frame
+    cur_xy = player_xy
+    for direction in dirs[:2]:
+        if runtime.stopped:
+            return (cur, cur_xy, None, None, True)
+        x1, y1, x2, y2 = _SWIPE_BY_DIR[direction]
+        runtime.swipe(x1, y1, x2, y2, duration_ms=320, post_delay=0.28)
+        if runtime.stopped:
+            return (cur, cur_xy, None, None, True)
+        nxt = runtime.capture()
+        if not _bn._is_map_open(runtime, nxt):
+            return (cur, cur_xy, None, None, False)
+        if _viewport_mad(cur, nxt) < VIEWPORT_MOVE_MAD_MIN:
+            continue
+        swipes.append(direction)
+        cur = nxt
+        hit_xy, _, _ = _scan_map_player(runtime, cur, cached_name=cached_name)
+        if hit_xy is not None:
+            cur_xy = hit_xy
+            bearing = find_nearest_map_coast_bearing(cur, cur_xy)
+            if bearing is not None:
+                hdg = estimate_map_player_heading_deg(cur, cur_xy)
+                return (cur, cur_xy, bearing, hdg, True)
+    return (cur, cur_xy, None, None, True)
+
+
+def _probe_heading_via_map(
+    runtime: Runtime,
+    adapter: ForegroundInput,
+    *,
+    start_xy: tuple[float, float],
+    replay_swipes: list[str],
+    player_name: str,
+    seg_call: Callable[[Frame], Frame],
+    probe_walk_s: float = 1.4,
+    px_per_deg: float | None = None,
+) -> tuple[bool, float | None, _MapCoastBearing | None, bool]:
+    """无亮橙朝向箭头（如好友星球）时，通过短暂前移并复测同视口大地图位移标定当前朝向角。
+
+    返回 `(arrived_during_probe, heading_deg, refreshed_bearing, map_open)`。
+    """
+    for attempt in range(2):
+        before_probe = runtime.capture()
+        if runtime.stopped:
+            return (False, None, None, False)
+        arrived = _walk_toward_map_bearing(
+            runtime,
+            adapter,
+            delta_deg=0.0 if attempt == 0 else 120.0,
+            coast_visible_fn=make_coast_visible_checker(seg_call),
+            max_walk_s=probe_walk_s,
+            px_per_deg=px_per_deg,
+        )
+        if arrived or runtime.stopped:
+            return (arrived, None, None, False)
+        after_probe = runtime.capture()
+        if runtime.stopped:
+            return (False, None, None, False)
+        if _frame_motion_mad(before_probe, after_probe) >= 2.5:
+            break
+
+    if not _bn.open_map(runtime):
+        return (False, None, None, False)
+    cur = runtime.capture()
+    if runtime.stopped or not _bn._is_map_open(runtime, cur):
+        return (False, None, None, False)
+
+    for direction in replay_swipes:
+        if runtime.stopped or direction not in _SWIPE_BY_DIR:
+            return (False, None, None, True)
+        x1, y1, x2, y2 = _SWIPE_BY_DIR[direction]
+        runtime.swipe(x1, y1, x2, y2, duration_ms=320, post_delay=0.28)
+        if runtime.stopped:
+            return (False, None, None, True)
+        cur = runtime.capture()
+        if not _bn._is_map_open(runtime, cur):
+            return (False, None, None, False)
+
+    end_xy, _, _ = _scan_map_player(runtime, cur, cached_name=player_name)
+    if end_xy is None:
+        return (False, None, None, True)
+    vx = float(end_xy[0]) - float(start_xy[0])
+    vy = float(end_xy[1]) - float(start_xy[1])
+    if math.hypot(vx, vy) < 6.0:
+        return (False, None, None, True)
+    heading = round((math.degrees(math.atan2(vx, -vy))) % 360.0, 1)
+    refreshed = find_nearest_map_coast_bearing(cur, end_xy)
+    return (False, heading, refreshed, True)
+
+
 def return_to_coast_via_map(
     runtime: Runtime,
     adapter: ForegroundInput,
@@ -975,6 +1149,7 @@ def return_to_coast_via_map(
     timeout_s: float = 65.0,
     max_swipes: int = 16,
     px_per_deg: float | None = None,
+    max_direct_walk_s: float = DIRECT_WALK_MAX_S,
 ) -> tuple[str | None, bool, str | None]:
     """多环滑图定位 + 360° 环海就近直行返海（默认关闭友邻追踪回退，避免 NPC 位于内陆时误带偏），结束必安全关图。"""
     from maapetit.agent.coastal_vision import segment_open_ocean
@@ -1006,18 +1181,60 @@ def return_to_coast_via_map(
             map_fr = loc["frame"]
             path_s = "→".join(_DIR_CN.get(d, d) for d in loc["swipes"]) or "当前视口"
             mode_cn = "昵称" if loc["mode"] == "name" else "朝向箭头"
+            replay_swipes = list(loc["swipes"])
             if map_fr is not None:
                 hs_fr = horizontal_scale_of(runtime)
                 bearing = find_nearest_map_coast_bearing(map_fr, (lx, ly), horizontal_scale=hs_fr)
                 heading_deg = estimate_map_player_heading_deg(map_fr, (lx, ly), horizontal_scale=hs_fr)
+                if bearing is None and map_open and not allow_npc_fallback:
+                    map_fr, (lx, ly), bearing, panned_hdg, map_open = _pan_map_for_ocean(
+                        runtime,
+                        map_fr,
+                        (lx, ly),
+                        cached_name=updated_name,
+                        swipes=replay_swipes,
+                    )
+                    if panned_hdg is not None:
+                        heading_deg = panned_hdg
+                    path_s = "→".join(_DIR_CN.get(d, d) for d in replay_swipes) or "当前视口"
+            coast_note = _format_coast_note(bearing, allow_npc_fallback=allow_npc_fallback)
+            if bearing is not None and heading_deg is None and updated_name:
+                # 好友星球等场景大地图无亮橙朝向箭头：关图短暂前移并复测同视口位移以标定真实朝向角。
+                runtime.log(
+                    f"【{label}】M 地图已定位角色「{updated_name}」（({lx:.0f}, {ly:.0f})，路径：{path_s}{coast_note}），"
+                    f"无朝向箭头，前移探测以标定朝向……"
+                )
+                closed_probe = True
+                if map_open:
+                    closed_probe = _close_map_safely(runtime)
+                    map_open = not closed_probe
+                if closed_probe:
+                    probe_arrived, probed_hdg, probed_bearing, map_open = _probe_heading_via_map(
+                        runtime,
+                        adapter,
+                        start_xy=(lx, ly),
+                        replay_swipes=replay_swipes,
+                        player_name=updated_name,
+                        seg_call=seg_call,
+                        px_per_deg=px_per_deg,
+                    )
+                    if runtime.stopped:
+                        return (None, False, updated_name)
+                    if probe_arrived:
+                        arrived = True
+                    elif probed_hdg is not None:
+                        heading_deg = probed_hdg
+                        if probed_bearing is not None:
+                            bearing = probed_bearing
+                            coast_note = _format_coast_note(bearing, allow_npc_fallback=allow_npc_fallback)
             if bearing is not None and heading_deg is not None:
                 delta_deg = _shortest_signed_angle_deg(bearing["bearing_deg"], heading_deg)
-            coast_note = _format_coast_note(bearing, allow_npc_fallback=allow_npc_fallback)
 
             # 同屏已见 360° 外海且测出当前朝向角：优先直接关图转向就近直行返海，无需跨岛开信标。
             # 关闭 NPC 回退时不再受 260px 距离上限限制，只要视口可见外海边缘即按真实方位直行探海。
             if (
-                bearing is not None
+                not arrived
+                and bearing is not None
                 and heading_deg is not None
                 and delta_deg is not None
                 and ((not allow_npc_fallback) or float(bearing["distance_px"]) <= NEAR_COAST_DIRECT_MAX_PX)
@@ -1036,7 +1253,7 @@ def return_to_coast_via_map(
                         adapter,
                         delta_deg=delta_deg,
                         coast_visible_fn=make_coast_visible_checker(seg_call),
-                        max_walk_s=min(DIRECT_WALK_MAX_S, max(1.0, float(timeout_s))),
+                        max_walk_s=min(float(max_direct_walk_s), max(1.0, float(timeout_s))),
                         px_per_deg=px_per_deg,
                     )
                 if runtime.stopped:
@@ -1113,6 +1330,7 @@ __all__ = [
     "VIEWPORT_MOVE_MAD_MIN",
     "detect_map_player_arrow",
     "detect_offscreen_player_dir",
+    "extract_offscreen_player_hint",
     "estimate_map_player_heading_deg",
     "find_nearest_map_coast_bearing",
     "is_star_sea_island",

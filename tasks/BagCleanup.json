@@ -1,0 +1,232 @@
+{
+  "task": [
+    {
+      "name": "bag_cleanup",
+      "label": "$task.bag_cleanup.label",
+      "description": "$task.bag_cleanup.description",
+      "group": [
+        "periodic"
+      ],
+      "default_check": false,
+      "entry": "MaaPetit_BagCleanup",
+      "controller": [
+        "petit_windows",
+        "petit_linux_gamescope",
+        "petit_linux_portal",
+        "petit_macos"
+      ],
+      "option": [
+        "BagCleanup_TargetTab",
+        "BagCleanup_KeepUndonated",
+        "BagCleanup_KeepStarMin",
+        "BagCleanup_KeepRarityMin",
+        "BagCleanup_StopMode",
+        "BagCleanup_ReturnToCoast"
+      ]
+    }
+  ],
+  "option": {
+    "BagCleanup_TargetTab": {
+      "type": "select",
+      "label": "$option.BagCleanup_TargetTab.label",
+      "description": "$option.BagCleanup_TargetTab.description",
+      "default_case": "spare",
+      "cases": [
+        {
+          "name": "spare",
+          "label": "$option.BagCleanup_TargetTab.spare",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "target_tab": "spare"
+              }
+            }
+          }
+        },
+        {
+          "name": "creatures",
+          "label": "$option.BagCleanup_TargetTab.creatures",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "target_tab": "creatures"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "BagCleanup_KeepUndonated": {
+      "type": "switch",
+      "label": "$option.BagCleanup_KeepUndonated.label",
+      "description": "$option.BagCleanup_KeepUndonated.description",
+      "default_case": "Yes",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.common.on_recommended",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "keep_undonated": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.common.off",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "keep_undonated": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "BagCleanup_KeepStarMin": {
+      "type": "select",
+      "label": "$option.BagCleanup_KeepStarMin.label",
+      "description": "$option.BagCleanup_KeepStarMin.description",
+      "default_case": "star3",
+      "cases": [
+        {
+          "name": "none",
+          "label": "$option.BagCleanup_KeepStarMin.none",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "keep_star_min": 0
+              }
+            }
+          }
+        },
+        {
+          "name": "star3",
+          "label": "$option.BagCleanup_KeepStarMin.star3",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "keep_star_min": 3
+              }
+            }
+          }
+        },
+        {
+          "name": "star2",
+          "label": "$option.BagCleanup_KeepStarMin.star2",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "keep_star_min": 2
+              }
+            }
+          }
+        }
+      ]
+    },
+    "BagCleanup_KeepRarityMin": {
+      "type": "select",
+      "label": "$option.BagCleanup_KeepRarityMin.label",
+      "description": "$option.BagCleanup_KeepRarityMin.description",
+      "default_case": "gold",
+      "cases": [
+        {
+          "name": "none",
+          "label": "$option.BagCleanup_KeepRarityMin.none",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "keep_rarity_min": "none"
+              }
+            }
+          }
+        },
+        {
+          "name": "gold",
+          "label": "$option.BagCleanup_KeepRarityMin.gold",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "keep_rarity_min": "gold"
+              }
+            }
+          }
+        },
+        {
+          "name": "purple",
+          "label": "$option.BagCleanup_KeepRarityMin.purple",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "keep_rarity_min": "purple"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "BagCleanup_StopMode": {
+      "type": "select",
+      "label": "$option.BagCleanup_StopMode.label",
+      "description": "$option.BagCleanup_StopMode.description",
+      "default_case": "all",
+      "cases": [
+        {
+          "name": "all",
+          "label": "$option.BagCleanup_StopMode.all",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "stop_mode": "all"
+              }
+            }
+          }
+        },
+        {
+          "name": "vitality_high",
+          "label": "$option.BagCleanup_StopMode.vitality_high",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "stop_mode": "vitality_high"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "BagCleanup_ReturnToCoast": {
+      "type": "switch",
+      "label": "$option.BagCleanup_ReturnToCoast.label",
+      "description": "$option.BagCleanup_ReturnToCoast.description",
+      "default_case": "No",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.common.on",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "return_to_coast": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.common.off",
+          "pipeline_override": {
+            "MaaPetit_BagCleanup": {
+              "custom_action_param": {
+                "return_to_coast": false
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
