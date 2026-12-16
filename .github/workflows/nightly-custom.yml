@@ -98,11 +98,11 @@ jobs:
                 BODY="$(printf 'Automatic rebase of `%s` onto `%s@main` (`%s`) failed due to merge conflicts.\n\n### Conflicting files\n```\n%s\n```\n\n### How to resolve locally\n```bash\ngit fetch origin main\ngit checkout %s\ngit rebase origin/main\n# resolve conflicts, then:\ngit push --force-with-lease fork %s\n```\n\nWorkflow run: %s/actions/runs/%s\n' \
                   "${CUSTOM_BRANCH}" "${UPSTREAM_REPO}" "${UPSTREAM_SHA}" "${CONFLICTS:-unknown}" \
                   "${CUSTOM_BRANCH}" "${CUSTOM_BRANCH}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "${GITHUB_RUN_ID}")"
-                EXISTING_ISSUE="$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open --search "in:title \"${TITLE}\"" --json number --jq '.[0].number // empty')"
+                EXISTING_ISSUE="$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open --search "in:title \"${TITLE}\"" --json number --jq '.[0].number // empty' 2>/dev/null || true)"
                 if [ -n "${EXISTING_ISSUE}" ]; then
-                  gh issue comment "${EXISTING_ISSUE}" --repo "${GITHUB_REPOSITORY}" --body "${BODY}"
+                  gh issue comment "${EXISTING_ISSUE}" --repo "${GITHUB_REPOSITORY}" --body "${BODY}" || true
                 else
-                  gh issue create --repo "${GITHUB_REPOSITORY}" --title "${TITLE}" --body "${BODY}"
+                  gh issue create --repo "${GITHUB_REPOSITORY}" --title "${TITLE}" --body "${BODY}" || true
                 fi
                 echo "::error::Rebase onto upstream/main conflicted. Opened/updated issue in ${GITHUB_REPOSITORY}."
                 exit 1
@@ -273,13 +273,16 @@ jobs:
             --repo "${{ github.repository }}"
 
       - name: Import optional self-signed macOS certificate
-        if: ${{ secrets.MACOS_SIGN_P12_BASE64 != '' && secrets.MACOS_SIGN_IDENTITY != '' }}
         env:
           P12_B64: ${{ secrets.MACOS_SIGN_P12_BASE64 }}
           P12_PASS: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
           SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
         run: |
           set -euo pipefail
+          if [ -z "${P12_B64}" ] || [ -z "${SIGN_IDENTITY}" ]; then
+            echo "No self-signed macOS certificate secret configured; using ad-hoc signing."
+            exit 0
+          fi
           KEYCHAIN_PATH="${RUNNER_TEMP}/maapetit-nightly-signing.keychain-db"
           KEYCHAIN_PASS="$(openssl rand -hex 24)"
           P12_PATH="${RUNNER_TEMP}/maapetit-signing.p12"
@@ -344,13 +347,16 @@ jobs:
             --repo "${{ github.repository }}"
 
       - name: Import optional self-signed macOS certificate
-        if: ${{ secrets.MACOS_SIGN_P12_BASE64 != '' && secrets.MACOS_SIGN_IDENTITY != '' }}
         env:
           P12_B64: ${{ secrets.MACOS_SIGN_P12_BASE64 }}
           P12_PASS: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
           SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
         run: |
           set -euo pipefail
+          if [ -z "${P12_B64}" ] || [ -z "${SIGN_IDENTITY}" ]; then
+            echo "No self-signed macOS certificate secret configured; using ad-hoc signing."
+            exit 0
+          fi
           KEYCHAIN_PATH="${RUNNER_TEMP}/maapetit-nightly-signing.keychain-db"
           KEYCHAIN_PASS="$(openssl rand -hex 24)"
           P12_PATH="${RUNNER_TEMP}/maapetit-signing.p12"
