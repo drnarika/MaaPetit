@@ -1,0 +1,485 @@
+name: Nightly Custom Rebase & Build
+
+on:
+  schedule:
+    # Daily at 04:00 Beijing Time (UTC+8)
+    - cron: '0 20 * * *'
+  workflow_dispatch:
+    inputs:
+      force_build:
+        description: 'Build and publish even if upstream and custom have no new commits.'
+        required: false
+        type: boolean
+        default: true
+      skip_rebase:
+        description: 'Skip rebasing onto upstream main and build the current custom HEAD as-is.'
+        required: false
+        type: boolean
+        default: false
+      build_windows:
+        description: 'Build Windows x64 portable ZIP.'
+        required: false
+        type: boolean
+        default: true
+      build_macos:
+        description: 'Build macOS ARM64 DMG & ZIP.'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-custom-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: architect9331/MaaPetit
+  CUSTOM_BRANCH: custom
+  KEEP_NIGHTLY_RELEASES: '7'
+
+jobs:
+  sync:
+    name: Sync Upstream, Rebase & Plan Nightly
+    if: github.repository != 'architect9331/MaaPetit'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+    outputs:
+      should_build: ${{ steps.plan.outputs.should_build }}
+      sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      upstream_sha: ${{ steps.plan.outputs.upstream_sha }}
+      upstream_version: ${{ steps.plan.outputs.upstream_version }}
+      build_windows: ${{ steps.plan.outputs.build_windows }}
+      build_macos: ${{ steps.plan.outputs.build_macos }}
+    steps:
+      - name: Checkout custom branch
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CUSTOM_BRANCH }}
+          fetch-depth: 0
+          token: ${{ secrets.NIGHTLY_PUSH_TOKEN || github.token }}
+
+      - name: Rebase onto upstream main and compute nightly version
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.force_build || false }}
+          SKIP_REBASE: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_rebase || false }}
+          WANT_WINDOWS: ${{ github.event_name != 'workflow_dispatch' || inputs.build_windows }}
+          WANT_MACOS: ${{ github.event_name != 'workflow_dispatch' || inputs.build_macos }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git" 2>/dev/null || \
+            git remote set-url upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags upstream main
+          UPSTREAM_SHA="$(git rev-parse FETCH_HEAD)"
+          BEFORE_SHA="$(git rev-parse HEAD)"
+          echo "Upstream main HEAD: ${UPSTREAM_SHA}"
+          echo "Custom branch HEAD before rebase: ${BEFORE_SHA}"
+
+          if [ "${SKIP_REBASE}" != "true" ]; then
+            if git merge-base --is-ancestor "${UPSTREAM_SHA}" HEAD; then
+              echo "Custom branch already contains latest upstream main."
+            else
+              echo "Rebasing ${CUSTOM_BRANCH} onto upstream/main (${UPSTREAM_SHA})..."
+              if ! git rebase "${UPSTREAM_SHA}"; then
+                CONFLICTS="$(git diff --name-only --diff-filter=U || true)"
+                git rebase --abort || true
+                TITLE="Nightly rebase conflict with upstream main"
+                BODY="$(printf 'Automatic rebase of `%s` onto `%s@main` (`%s`) failed due to merge conflicts.\n\n### Conflicting files\n```\n%s\n```\n\n### How to resolve locally\n```bash\ngit fetch origin main\ngit checkout %s\ngit rebase origin/main\n# resolve conflicts, then:\ngit push --force-with-lease fork %s\n```\n\nWorkflow run: %s/actions/runs/%s\n' \
+                  "${CUSTOM_BRANCH}" "${UPSTREAM_REPO}" "${UPSTREAM_SHA}" "${CONFLICTS:-unknown}" \
+                  "${CUSTOM_BRANCH}" "${CUSTOM_BRANCH}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "${GITHUB_RUN_ID}")"
+                EXISTING_ISSUE="$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open --search "in:title \"${TITLE}\"" --json number --jq '.[0].number // empty')"
+                if [ -n "${EXISTING_ISSUE}" ]; then
+                  gh issue comment "${EXISTING_ISSUE}" --repo "${GITHUB_REPOSITORY}" --body "${BODY}"
+                else
+                  gh issue create --repo "${GITHUB_REPOSITORY}" --title "${TITLE}" --body "${BODY}"
+                fi
+                echo "::error::Rebase onto upstream/main conflicted. Opened/updated issue in ${GITHUB_REPOSITORY}."
+                exit 1
+              fi
+            fi
+          fi
+
+          AFTER_SHA="$(git rev-parse HEAD)"
+          if [ "${AFTER_SHA}" != "${BEFORE_SHA}" ]; then
+            echo "Pushing rebased ${CUSTOM_BRANCH} (${BEFORE_SHA} -> ${AFTER_SHA})..."
+            git push "--force-with-lease=refs/heads/${CUSTOM_BRANCH}:${BEFORE_SHA}" origin "HEAD:refs/heads/${CUSTOM_BRANCH}"
+          fi
+
+          LAST_BUILT_SHA="$(gh release list --repo "${GITHUB_REPOSITORY}" --limit 15 --json tagName,isDraft --jq '.[] | select(.isDraft == false and (.tagName | contains("-nightly."))) | .tagName' | head -n 1 | xargs -r -I{} gh release view {} --repo "${GITHUB_REPOSITORY}" --json body --jq '.body' | sed -n 's/.*<!-- nightly-sha: \([0-9a-f]\{7,40\}\) -->.*/\1/p' | head -n 1 || true)"
+          echo "Last built nightly SHA: ${LAST_BUILT_SHA:-none}"
+
+          SHOULD_BUILD="true"
+          if [ "${FORCE_BUILD}" != "true" ] && [ -n "${LAST_BUILT_SHA}" ] && [ "${LAST_BUILT_SHA}" = "${AFTER_SHA}" ]; then
+            SHOULD_BUILD="false"
+            echo "No new upstream or custom commits since last nightly build (${AFTER_SHA}); skipping build."
+          fi
+
+          gh release list --repo "${GITHUB_REPOSITORY}" --limit 100 --json tagName --jq '.[].tagName' > /tmp/existing_tags.txt || true
+          git tag --list >> /tmp/existing_tags.txt || true
+
+          UPSTREAM_VERSION="$(python3 -c 'import json; print(json.load(open("interface.json", encoding="utf-8"))["version"])')"
+          NIGHTLY_VERSION="$(python3 scripts/nightly_custom.py compute-version --tags-file /tmp/existing_tags.txt)"
+          NIGHTLY_TAG="v${NIGHTLY_VERSION}"
+
+          {
+            echo "should_build=${SHOULD_BUILD}"
+            echo "sha=${AFTER_SHA}"
+            echo "version=${NIGHTLY_VERSION}"
+            echo "tag=${NIGHTLY_TAG}"
+            echo "upstream_sha=${UPSTREAM_SHA}"
+            echo "upstream_version=${UPSTREAM_VERSION}"
+            echo "build_windows=${WANT_WINDOWS}"
+            echo "build_macos=${WANT_MACOS}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Planned nightly: should_build=${SHOULD_BUILD} tag=${NIGHTLY_TAG} sha=${AFTER_SHA}"
+
+  build-windows:
+    name: Build Nightly Windows x64
+    needs: [sync]
+    if: >-
+      github.repository != 'architect9331/MaaPetit' &&
+      needs.sync.outputs.should_build == 'true' &&
+      needs.sync.outputs.build_windows == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Checkout rebased custom commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          persist-credentials: false
+
+      - name: Exclude build directories from Windows Defender
+        shell: pwsh
+        run: |
+          try {
+            $paths = @(
+              $env:GITHUB_WORKSPACE,
+              (Join-Path $env:USERPROFILE '.cargo')
+            ) | Where-Object { $_ }
+            foreach ($p in $paths) {
+              Add-MpPreference -ExclusionPath $p -ErrorAction SilentlyContinue
+            }
+          } catch {
+            Write-Warning "Skipping Windows Defender exclusion: $_"
+          }
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Inject fork nightly version and update source
+        shell: pwsh
+        run: |
+          uv run --no-project python scripts/nightly_custom.py apply-branding `
+            --version "${{ needs.sync.outputs.version }}" `
+            --repo "${{ github.repository }}"
+
+      - name: Restore prebuilt desktop client cache
+        id: client-cache
+        uses: actions/cache@v5
+        with:
+          path: .build/client-cache
+          key: nightly-client-v1-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('client/**', '.node-version', 'rust-toolchain.toml', 'build/update-mirrors.json', 'resource/data/diagnostic_images.json') }}
+
+      - name: Restore runtime download cache
+        uses: actions/cache@v5
+        with:
+          path: .build/downloads
+          key: nightly-runtime-dl-v1-${{ runner.os }}-${{ hashFiles('.python-version', 'build/runtime.lock.json', 'uv.lock') }}
+
+      - name: Set up pnpm
+        if: steps.client-cache.outputs.cache-hit != 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: client/package.json
+
+      - name: Set up Node.js
+        if: steps.client-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+
+      - name: Restore Rust build cache
+        if: steps.client-cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client/src-tauri
+          prefix-key: nightly-windows-v1
+          cache-on-failure: false
+
+      - name: Build Windows x64 portable package
+        shell: pwsh
+        run: |
+          $buildArgs = @('-Action', 'Package', '-InstallerMode', 'Skip')
+          if ('${{ steps.client-cache.outputs.cache-hit }}' -eq 'true') {
+            $buildArgs += @('-ClientCache', '.build/client-cache')
+          } else {
+            $buildArgs += @('-SaveClientCache', '.build/client-cache')
+          }
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 @buildArgs
+
+      - name: Upload Windows nightly artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: nightly-windows
+          path: |
+            artifacts/MaaPetit-v${{ needs.sync.outputs.version }}-win-x86_64.zip
+            artifacts/MaaPetit-v${{ needs.sync.outputs.version }}-SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  build-macos-primary:
+    name: Build Nightly macOS ARM64 (macos-15)
+    needs: [sync]
+    if: >-
+      github.repository != 'architect9331/MaaPetit' &&
+      needs.sync.outputs.should_build == 'true' &&
+      needs.sync.outputs.build_macos == 'true'
+    runs-on: macos-15
+    timeout-minutes: 60
+    outputs:
+      acquired: ${{ steps.runner.outputs.acquired }}
+      built: ${{ steps.done.outputs.built }}
+    steps:
+      - name: Mark runner acquired
+        id: runner
+        run: echo "acquired=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Checkout rebased custom commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          persist-credentials: false
+
+      - name: Inject fork nightly version and update source
+        run: |
+          python3 scripts/nightly_custom.py apply-branding \
+            --version "${{ needs.sync.outputs.version }}" \
+            --repo "${{ github.repository }}"
+
+      - name: Import optional self-signed macOS certificate
+        if: ${{ secrets.MACOS_SIGN_P12_BASE64 != '' && secrets.MACOS_SIGN_IDENTITY != '' }}
+        env:
+          P12_B64: ${{ secrets.MACOS_SIGN_P12_BASE64 }}
+          P12_PASS: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
+          SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="${RUNNER_TEMP}/maapetit-nightly-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          P12_PATH="${RUNNER_TEMP}/maapetit-signing.p12"
+          printf '%s' "${P12_B64}" | base64 --decode > "${P12_PATH}"
+          security create-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+          security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+          security unlock-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+          security import "${P12_PATH}" -k "${KEYCHAIN_PATH}" -P "${P12_PASS}" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+          security list-keychains -d user -s "${KEYCHAIN_PATH}" login.keychain-db
+          rm -f "${P12_PATH}"
+          {
+            echo "MAAPETIT_SIGNING_IDENTITY=${SIGN_IDENTITY}"
+            echo "MAAPETIT_SIGNING_SELF_SIGNED=1"
+          } >> "${GITHUB_ENV}"
+
+      - uses: ./.github/actions/build-macos-arm64
+        with:
+          cache-prefix: nightly-macos-15-arm64-v1
+
+      - name: Clean up temporary signing keychain
+        if: always()
+        run: |
+          if [ -f "${RUNNER_TEMP}/maapetit-nightly-signing.keychain-db" ]; then
+            security delete-keychain "${RUNNER_TEMP}/maapetit-nightly-signing.keychain-db" || true
+          fi
+
+      - name: Mark artifact ready
+        id: done
+        run: echo "built=true" >> "${GITHUB_OUTPUT}"
+
+  build-macos-fallback:
+    name: Build Nightly macOS ARM64 (macos-26 fallback)
+    needs: [sync, build-macos-primary]
+    if: >-
+      !cancelled() &&
+      github.repository != 'architect9331/MaaPetit' &&
+      needs.sync.outputs.should_build == 'true' &&
+      needs.sync.outputs.build_macos == 'true' &&
+      needs.build-macos-primary.result == 'failure' &&
+      needs.build-macos-primary.outputs.acquired != 'true'
+    runs-on: macos-26
+    timeout-minutes: 60
+    outputs:
+      acquired: ${{ steps.runner.outputs.acquired }}
+      built: ${{ steps.done.outputs.built }}
+    steps:
+      - name: Mark runner acquired
+        id: runner
+        run: echo "acquired=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Checkout rebased custom commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          persist-credentials: false
+
+      - name: Inject fork nightly version and update source
+        run: |
+          python3 scripts/nightly_custom.py apply-branding \
+            --version "${{ needs.sync.outputs.version }}" \
+            --repo "${{ github.repository }}"
+
+      - name: Import optional self-signed macOS certificate
+        if: ${{ secrets.MACOS_SIGN_P12_BASE64 != '' && secrets.MACOS_SIGN_IDENTITY != '' }}
+        env:
+          P12_B64: ${{ secrets.MACOS_SIGN_P12_BASE64 }}
+          P12_PASS: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
+          SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="${RUNNER_TEMP}/maapetit-nightly-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          P12_PATH="${RUNNER_TEMP}/maapetit-signing.p12"
+          printf '%s' "${P12_B64}" | base64 --decode > "${P12_PATH}"
+          security create-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+          security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+          security unlock-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+          security import "${P12_PATH}" -k "${KEYCHAIN_PATH}" -P "${P12_PASS}" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+          security list-keychains -d user -s "${KEYCHAIN_PATH}" login.keychain-db
+          rm -f "${P12_PATH}"
+          {
+            echo "MAAPETIT_SIGNING_IDENTITY=${SIGN_IDENTITY}"
+            echo "MAAPETIT_SIGNING_SELF_SIGNED=1"
+          } >> "${GITHUB_ENV}"
+
+      - uses: ./.github/actions/build-macos-arm64
+        with:
+          cache-prefix: nightly-macos-26-arm64-v1
+
+      - name: Clean up temporary signing keychain
+        if: always()
+        run: |
+          if [ -f "${RUNNER_TEMP}/maapetit-nightly-signing.keychain-db" ]; then
+            security delete-keychain "${RUNNER_TEMP}/maapetit-nightly-signing.keychain-db" || true
+          fi
+
+      - name: Mark artifact ready
+        id: done
+        run: echo "built=true" >> "${GITHUB_OUTPUT}"
+
+  publish:
+    name: Publish Nightly Release & Prune Old Builds
+    needs: [sync, build-windows, build-macos-primary, build-macos-fallback]
+    if: >-
+      !cancelled() &&
+      github.repository != 'architect9331/MaaPetit' &&
+      needs.sync.outputs.should_build == 'true' &&
+      (needs.build-windows.result == 'success' ||
+       needs.build-macos-primary.outputs.built == 'true' ||
+       needs.build-macos-fallback.outputs.built == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout rebased custom commit (for release notes)
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.sync.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download Windows artifact
+        if: needs.build-windows.result == 'success'
+        uses: actions/download-artifact@v7
+        with:
+          name: nightly-windows
+          path: dist/win
+
+      - name: Download macOS artifact
+        if: needs.build-macos-primary.outputs.built == 'true' || needs.build-macos-fallback.outputs.built == 'true'
+        uses: actions/download-artifact@v7
+        with:
+          name: MaaPetit-macOS-ARM64
+          path: dist/macos
+
+      - name: Assemble release assets and publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHTLY_TAG: ${{ needs.sync.outputs.tag }}
+          NIGHTLY_VERSION: ${{ needs.sync.outputs.version }}
+          TARGET_SHA: ${{ needs.sync.outputs.sha }}
+          UPSTREAM_SHA: ${{ needs.sync.outputs.upstream_sha }}
+          UPSTREAM_VERSION: ${{ needs.sync.outputs.upstream_version }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p dist/upload
+          FILES=()
+          for f in dist/win/*.zip dist/macos/*.dmg dist/macos/*.zip; do
+            cp "$f" dist/upload/
+            FILES+=("dist/upload/$(basename "$f")")
+          done
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "::error::No release packages found to upload."
+            exit 1
+          fi
+
+          SUMS="dist/upload/MaaPetit-v${NIGHTLY_VERSION}-SHA256SUMS.txt"
+          (cd dist/upload && shopt -s nullglob && sha256sum *.zip *.dmg) > "${SUMS}"
+          FILES+=("${SUMS}")
+
+          CUSTOM_COMMITS="$(git log --oneline "${UPSTREAM_SHA}..${TARGET_SHA}" 2>/dev/null || git log --oneline -n 10 "${TARGET_SHA}")"
+          UPSTREAM_TOP="$(git log --oneline -n 5 "${UPSTREAM_SHA}" 2>/dev/null || echo "${UPSTREAM_SHA}")"
+
+          cat > /tmp/release_notes.md <<EOF
+          Personal nightly build auto-rebased from \`${UPSTREAM_REPO}@main\` (\`${UPSTREAM_VERSION}\`).
+
+          ### Custom Commits on Top of Upstream
+          \`\`\`
+          ${CUSTOM_COMMITS}
+          \`\`\`
+
+          ### Latest Upstream Commits Included
+          \`\`\`
+          ${UPSTREAM_TOP}
+          \`\`\`
+
+          > **Updater channel**: Switch to **Beta / 尝鲜** channel in Settings so MaaPetit checks \`${GITHUB_REPOSITORY}\` nightly prereleases.
+          > **macOS one-command update**: \`uv run --no-project python scripts/nightly_custom.py update-macos\`
+
+          <!-- nightly-sha: ${TARGET_SHA} -->
+          EOF
+
+          gh release create "${NIGHTLY_TAG}" "${FILES[@]}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --target "${TARGET_SHA}" \
+            --prerelease \
+            --title "MaaPetit ${NIGHTLY_TAG} (Custom Nightly)" \
+            --notes-file /tmp/release_notes.md
+
+      - name: Prune older nightly releases beyond retention limit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          OLD_TAGS="$(gh release list --repo "${GITHUB_REPOSITORY}" --limit 100 --json tagName,isDraft --jq "[.[] | select(.isDraft == false and (.tagName | contains(\"-nightly.\"))) | .tagName][${KEEP_NIGHTLY_RELEASES}:][]" || true)"
+          for tag in ${OLD_TAGS}; do
+            echo "Pruning old nightly release: ${tag}"
+            gh release delete "${tag}" --repo "${GITHUB_REPOSITORY}" --yes --cleanup-tag || true
+          done
