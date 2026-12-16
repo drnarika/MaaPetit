@@ -11,6 +11,7 @@ import {
   Play,
   StopCircle,
   Loader2,
+  Repeat,
 } from 'lucide-react';
 import { flushSaveConfigAsync, useAppStore } from '@/stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -64,6 +65,13 @@ import { getInterfaceLangKey } from '@/i18n';
 import { PermissionModal } from './toolbar/PermissionModal';
 import { PreflightDialog } from './PreflightDialog';
 import { preflightIssues, type PreflightIssue } from '@/utils/preflight';
+import {
+  formatQueueLoopBadge,
+  isQueueLoopEnabled,
+  nextQueueLoopCount,
+  normalizeQueueLoopCount,
+  shouldContinueQueueLoop,
+} from '@/utils/queueLoop';
 import { ScheduleButton } from './toolbar/ScheduleButton';
 import { MinimapToolbarButtons } from './MinimapToolbarButtons';
 import {
@@ -174,6 +182,8 @@ export function Toolbar({
   const { t } = useTranslation();
   const {
     instance,
+    instances,
+    instanceTaskStatus,
     otherInstanceRunning,
     selectAllTasks,
     collapseAllTasks,
@@ -212,6 +222,8 @@ export function Toolbar({
     useShallow((state) => ({
       // 直接派生当前实例（而非渲染时调用 getActiveInstance），保证实例切换或内容变化时重新渲染
       instance: state.instances.find((i) => i.id === state.activeInstanceId) || null,
+      instances: state.instances,
+      instanceTaskStatus: state.instanceTaskStatus,
       // 单流运行互斥（第八章规格 #6）：任一其他自动流运行中时，空闲流禁用「开始任务」
       otherInstanceRunning: state.instances.some(
         (i) => i.id !== state.activeInstanceId && i.isRunning,
@@ -249,6 +261,34 @@ export function Toolbar({
 
   const [isStarting, setIsStarting] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
+  const [queueLoopState, setQueueLoopState] = useState<Record<string, { round: number; total: number }>>({});
+  const queueLoopRef = useRef<Record<string, { round: number; total: number }>>({});
+  const queueLoopTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const prevRunningMapRef = useRef<Record<string, boolean>>({});
+
+  const clearQueueLoop = useCallback((targetId: string) => {
+    const timer = queueLoopTimersRef.current[targetId];
+    if (timer) {
+      clearTimeout(timer);
+      delete queueLoopTimersRef.current[targetId];
+    }
+    if (queueLoopRef.current[targetId]) {
+      delete queueLoopRef.current[targetId];
+      setQueueLoopState((prev) => {
+        if (!(targetId in prev)) return prev;
+        const next = { ...prev };
+        delete next[targetId];
+        return next;
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      Object.values(queueLoopTimersRef.current).forEach((timer) => clearTimeout(timer));
+      queueLoopTimersRef.current = {};
+    };
+  }, []);
   const [showSchedulePanel, setShowSchedulePanel] = useState(false);
   const [showSchedulePopover, setShowSchedulePopover] = useState(false);
   const isMobile = useIsMobile();
@@ -394,7 +434,7 @@ export function Toolbar({
    */
   const startTasksForInstance = useCallback(
     async (targetInstance: Instance, options?: TaskStartOptions): Promise<StartOutcome> => {
-      const { onPhaseChange, startFromTaskId, singleTaskId } = options || {};
+      const { onPhaseChange, startFromTaskId, singleTaskId, preserveQueueLoop } = options || {};
       const targetId = targetInstance.id;
       const targetTasks = targetInstance.selectedTasks || [];
       lastStartCancelledRef.current = false;
@@ -1455,6 +1495,17 @@ export function Toolbar({
 
         await registerSubmittedTaskNames(targetId, startedTaskIds, taskNames);
 
+        if (!preserveQueueLoop) {
+          const loopTotal = normalizeQueueLoopCount(targetInstance.queueLoopCount);
+          if (!singleTaskId && !startFromTaskId && isQueueLoopEnabled(loopTotal)) {
+            const entry = { round: 1, total: loopTotal };
+            queueLoopRef.current[targetId] = entry;
+            setQueueLoopState((prev) => ({ ...prev, [targetId]: entry }));
+          } else {
+            clearQueueLoop(targetId);
+          }
+        }
+
         log.info(`实例 ${targetInstance.name}: 任务已提交, task_ids:`, startedTaskIds);
 
         // 开始任务时折叠所有任务
@@ -1554,6 +1605,7 @@ export function Toolbar({
       endPreActionControl,
       throwIfPreActionStopped,
       waitWithStopCheck,
+      clearQueueLoop,
     ],
   );
 
@@ -1663,6 +1715,7 @@ export function Toolbar({
    * handleStartStop 和 handleStopTasks 共用此逻辑以保持行为一致。
    */
   const performStop = async (targetInstanceId: string): Promise<boolean> => {
+    clearQueueLoop(targetInstanceId);
     if (isStopping) return false;
     setIsStopping(true);
     try {
@@ -1739,6 +1792,60 @@ export function Toolbar({
       }
     }
   };
+
+  // 监听任务队列完成，驱动工作流队列循环
+  useEffect(() => {
+    for (const inst of instances) {
+      const wasRunning = prevRunningMapRef.current[inst.id] ?? false;
+      prevRunningMapRef.current[inst.id] = inst.isRunning;
+      if (!wasRunning || inst.isRunning) continue;
+
+      const activeLoop = queueLoopRef.current[inst.id];
+      if (!activeLoop) continue;
+
+      const status = instanceTaskStatus[inst.id];
+      if (status === 'Succeeded' && shouldContinueQueueLoop(activeLoop.round, activeLoop.total)) {
+        const nextRound = activeLoop.round + 1;
+        const nextEntry = { round: nextRound, total: activeLoop.total };
+        queueLoopRef.current[inst.id] = nextEntry;
+        setQueueLoopState((prev) => ({ ...prev, [inst.id]: nextEntry }));
+
+        const totalLabel = activeLoop.total === 0 ? '∞' : String(activeLoop.total);
+        addLogRef.current(inst.id, {
+          type: 'info',
+          message: tRef.current('taskList.queueLoopNextRound', {
+            round: nextRound,
+            total: totalLabel,
+          }),
+        });
+
+        const existingTimer = queueLoopTimersRef.current[inst.id];
+        if (existingTimer) clearTimeout(existingTimer);
+        queueLoopTimersRef.current[inst.id] = setTimeout(() => {
+          delete queueLoopTimersRef.current[inst.id];
+          if (!queueLoopRef.current[inst.id]) return;
+          const fresh = useAppStore.getState().instances.find((item) => item.id === inst.id);
+          if (!fresh || fresh.isRunning) return;
+          void hotkeyStartRef.current(fresh, {
+            preserveQueueLoop: true,
+            onPhaseChange: setAutoConnectPhase,
+          }).then((outcome) => {
+            if (outcome !== 'started') {
+              clearQueueLoop(inst.id);
+            }
+          });
+        }, 1200);
+      } else {
+        if (status === 'Succeeded' && activeLoop.total > 1) {
+          addLogRef.current(inst.id, {
+            type: 'success',
+            message: tRef.current('taskList.queueLoopCompleted', { total: activeLoop.total }),
+          });
+        }
+        clearQueueLoop(inst.id);
+      }
+    }
+  }, [instances, instanceTaskStatus, clearQueueLoop]);
 
   const hotkeyStartingRef = useRef(false);
 
@@ -1964,9 +2071,49 @@ export function Toolbar({
     </button>
   );
 
+  const currentLoopCount = normalizeQueueLoopCount(instance?.queueLoopCount);
+  const activeLoopInfo = instance ? queueLoopState[instance.id] : undefined;
+  const loopBadge = formatQueueLoopBadge(currentLoopCount, activeLoopInfo?.round);
+  const loopEnabled = isQueueLoopEnabled(currentLoopCount);
+
+  const handleCycleQueueLoop = () => {
+    if (!instance || isStartStopRunning) return;
+    const next = nextQueueLoopCount(instance.queueLoopCount);
+    updateInstance(instance.id, { queueLoopCount: next });
+  };
+
+  const queueLoopTitle = loopEnabled
+    ? currentLoopCount === 0
+      ? t('taskList.queueLoopInfiniteTitle')
+      : t('taskList.queueLoopCountTitle', { count: currentLoopCount })
+    : t('taskList.queueLoopOffTitle');
+
+  const queueLoopButton = instance ? (
+    <button
+      type="button"
+      onClick={handleCycleQueueLoop}
+      disabled={isStartStopRunning}
+      className={clsx(
+        desktopHeaderMode
+          ? 'mp-btn mp-btn-sm shrink-0 whitespace-nowrap'
+          : 'flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 transition-colors',
+        loopEnabled
+          ? 'border-accent/50 bg-accent/12 text-accent font-semibold'
+          : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
+        isStartStopRunning && 'opacity-60 cursor-not-allowed',
+      )}
+      title={queueLoopTitle}
+      aria-label={queueLoopTitle}
+    >
+      <Repeat className="w-3.5 h-3.5 shrink-0" />
+      {loopBadge && <span className="tabular-nums text-[11px]">{loopBadge}</span>}
+    </button>
+  ) : null;
+
   const barContent = desktopHeaderMode ? (
     <div className={clsx('inline-flex items-center gap-1.5 md:gap-2 shrink-0', className)}>
       {isMobile && <MinimapToolbarButtons placement="header" />}
+      {queueLoopButton}
       {!isMobile ? (
         <div ref={scheduleAnchorRef} className="relative">
           <ScheduleButton
@@ -2080,6 +2227,7 @@ export function Toolbar({
       {/* 右侧执行按钮组 */}
       <div className="flex items-center gap-1.5 relative shrink-0">
         <MinimapToolbarButtons />
+        {queueLoopButton}
         {/* 定时执行按钮和状态气泡 */}
         <ScheduleButton
           enabledCount={enabledPolicies.length}

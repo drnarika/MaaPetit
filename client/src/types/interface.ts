@@ -472,6 +472,8 @@ export interface Instance {
   runFrameSize?: string;
   // 定时执行策略列表
   schedulePolicies?: SchedulePolicy[];
+  /** 任务队列循环次数：1（或未设置）=单轮不循环，>1=循环 N 轮，0=无限循环 */
+  queueLoopCount?: number;
   preActions?: ActionConfig[];
 }
 

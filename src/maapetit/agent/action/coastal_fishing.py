@@ -41,6 +41,8 @@ import numpy as np
 from maa.custom_action import CustomAction
 
 from maapetit.agent.action.auto_recovery import parse_recovery_star_code, recover_position
+from maapetit.agent.action.bag_cleanup import run_bag_cleanup
+from maapetit.agent.bag_cleanup_vision import parse_bag_cleanup_policy
 from maapetit.agent.img_types import Frame
 from maapetit.agent.claim_assist import (
     CollectionAssistVision,
@@ -3225,6 +3227,21 @@ class CoastalFishingAction(CustomAction):
             runtime.log(f"海岸巡逻自动复位：{error}")
             return False
         allow_start_map_return = not auto_recover and not legacy_steering and bool(params.get("allow_start_map_return", False))
+        vitality_cleanup = (not patrol_only) and bool(params.get("vitality_cleanup", False))
+        try:
+            vitality_cleanup_max_cycles = max(1, min(20, int(str(params.get("vitality_cleanup_max_cycles", 5)))))
+        except (TypeError, ValueError):
+            vitality_cleanup_max_cycles = 5
+        vitality_cleanup_policy = parse_bag_cleanup_policy(
+            {
+                "target_tab": "spare",
+                "keep_undonated": params.get("vitality_cleanup_keep_undonated", True),
+                "keep_star_min": params.get("vitality_cleanup_keep_star_min", 3),
+                "keep_rarity_min": params.get("vitality_cleanup_keep_rarity_min", "gold"),
+                "stop_mode": params.get("vitality_cleanup_stop_mode", "all"),
+                "return_to_coast": True,
+            }
+        )
 
         if not patrol_only:
             if not fishing_vision.bite_ready:
@@ -3323,6 +3340,7 @@ class CoastalFishingAction(CustomAction):
         recovery_used_since_catch = False
         auto_recoveries = 0
         auto_recovery_ok = 0
+        vitality_cleanup_cycles = 0
         harvest_counts: Counter[str] = Counter()
         stats_tracker = (
             None
@@ -3843,6 +3861,61 @@ class CoastalFishingAction(CustomAction):
                 if (not patrol_only) and now - last_bag_check_at >= 3.0:
                     last_bag_check_at = now
                     if runtime.find_text(MULTIPLAYER_VITALITY_EXHAUSTED_KEYWORDS, roi=CENTER_TOAST_ROI, frame=frame, ignore_case=True) is not None:
+                        if vitality_cleanup and vitality_cleanup_cycles < vitality_cleanup_max_cycles:
+                            _brake_live_sprint()
+                            _stop_walking()
+                            adapter.release()
+                            _reset_contour_pier_state()
+                            runtime.log(
+                                f"检测到「联机生机值已耗尽」，启动第 {vitality_cleanup_cycles + 1}/{vitality_cleanup_max_cycles} 次自动理包并返海继续钓鱼……"
+                            )
+                            inland_dir = "right" if ocean_side == "left" else "left"
+                            runtime.hold_key(inland_dir, 1.0)
+                            runtime.sleep(0.25)
+                            cleanup_res = run_bag_cleanup(
+                                runtime,
+                                adapter,
+                                vitality_cleanup_policy,
+                                label="海岸巡逻·生机值理包",
+                                initial_walk_steps=((inland_dir, 1.0),),
+                            )
+                            if runtime.stopped:
+                                break
+                            if cleanup_res.dropped_stacks > 0:
+                                vitality_cleanup_cycles += 1
+                                fresh = _prepare_patrol_start(after_pier=True)
+                                if runtime.stopped or _check_stop_reached() is not None:
+                                    break
+                                if fresh is None:
+                                    stop_reason = network_error_reason or "理包完成后未能装备钓竿"
+                                    break
+                                resumed_side, _ = _find_coast(fresh, after_pier=True)
+                                if runtime.stopped or _check_stop_reached() is not None:
+                                    break
+                                if resumed_side is not None:
+                                    ocean_side = resumed_side
+                                    last_patrol_frame = None
+                                    prev_motion_frame = None
+                                    place_history.clear()
+                                    place_warned = False
+                                    stall_ticks = 0
+                                    lost_coast_ticks = 0
+                                    turn_in_place_ticks = 0
+                                    turn_in_place_yaw_accum = 0
+                                    fish_confirm_streak = 0
+                                    fish_miss_grace = 0
+                                    last_bag_check_at = task_time.monotonic()
+                                    stall_grace_until = task_time.monotonic() + 2.5
+                                    stop_ctrl.restart_no_catch_timer()
+                                    runtime.log("自动理包完成并已返回海岸，继续海岸巡逻自动钓鱼。")
+                                    continue
+                                coast_search_failed = True
+                                stop_reason = "理包完成后未能重新找到海岸"
+                                runtime.log(f"{stop_reason}，海岸巡逻钓鱼安全停止。")
+                                break
+                            stop_reason = "联机生机值已耗尽（无可丢弃物品）"
+                            runtime.log(f"{stop_reason}，海岸巡逻钓鱼安全停止。")
+                            break
                         stop_reason = "联机生机值已耗尽"
                         runtime.log("检测到「联机生机值已耗尽」，海岸巡逻钓鱼安全停止。")
                         break
