@@ -69,6 +69,7 @@ export interface SavedInstance {
   tasks: SavedTask[];
   // 定时执行策略列表
   schedulePolicies?: SchedulePolicy[];
+  queueLoopCount?: number;
   preActions?: ActionConfig[];
   /** @deprecated 旧版单前置程序字段，仅用于向后兼容读取 */
   preAction?: LegacyActionConfig;
@@ -98,6 +99,7 @@ export interface RecentlyClosedInstance {
   savedDevice?: SavedDeviceInfo;
   tasks: SavedTask[]; // 保存的任务配置
   schedulePolicies?: SchedulePolicy[]; // 定时执行策略
+  queueLoopCount?: number;
   preActions?: ActionConfig[];
   /** @deprecated 旧版单前置程序字段，仅用于向后兼容读取 */
   preAction?: LegacyActionConfig;
