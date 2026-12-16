@@ -939,6 +939,7 @@ export const useAppStore = create<AppState>()(
               collapsedOptions: t.collapsedOptions,
             })),
             schedulePolicies: instanceToClose.schedulePolicies,
+            queueLoopCount: instanceToClose.queueLoopCount,
             preActions: instanceToClose.preActions,
           };
           // 添加到列表头部，并限制最大条目数
@@ -1703,6 +1704,7 @@ export const useAppStore = create<AppState>()(
           activeRunStartedAt: prevRunningByInstance.get(inst.id)?.activeRunStartedAt,
           runFrameSize: prevRunningByInstance.get(inst.id)?.runFrameSize,
           schedulePolicies: normalizeSchedulePolicies(inst),
+          queueLoopCount: inst.queueLoopCount,
           preActions: migratePreActions(inst, 'instances', currentState.lockedSecrets),
         };
       });
@@ -2819,6 +2821,7 @@ export const useAppStore = create<AppState>()(
         })),
         isRunning: false,
         schedulePolicies: normalizeSchedulePolicies(closedInstance),
+        queueLoopCount: closedInstance.queueLoopCount,
         preActions: migratePreActions(closedInstance, 'recentlyClosed', state.lockedSecrets),
       };
 
@@ -3083,6 +3086,7 @@ function generateConfig(): MxuConfig {
         })),
       ),
       schedulePolicies: inst.schedulePolicies,
+      queueLoopCount: inst.queueLoopCount,
       preActions: inst.preActions ?? (isWebUI ? [] : undefined),
     })),
     // WebUI 模式下保留后端原始的外观 & 布局设置，避免覆盖桌面端偏好
