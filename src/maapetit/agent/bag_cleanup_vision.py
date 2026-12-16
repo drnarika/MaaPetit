@@ -48,6 +48,10 @@ DETAIL_SLIDER_CANCEL_ROI: tuple[int, int, int, int] = (595, 545, 285, 95)
 # Top-left multiplayer vitality banner & upper-center ground-full toast ROIs.
 VITALITY_BANNER_ROI: tuple[int, int, int, int] = (10, 5, 340, 88)
 GROUND_FULL_TOAST_ROI: tuple[int, int, int, int] = (440, 105, 400, 115)
+# Top-right main HUD `E 背包` icon and its bottom-right multiplayer vitality badge.
+# Healthy vitality shows a green tree badge (0 red px); exhausted vitality turns dark red `!` (~250-310 red px).
+HUD_BACKPACK_ICON_ROI: tuple[int, int, int, int] = (1206, 20, 34, 34)
+HUD_BACKPACK_VITALITY_BADGE_ROI: tuple[int, int, int, int] = (1238, 40, 30, 28)
 
 # Keywords (CN + EN fallback).
 BAG_HEADER_SPARE_KEYWORDS: tuple[str, ...] = ("备用",)
@@ -113,7 +117,7 @@ class BagCleanupPolicy:
     keep_rarity_min: KeepRarityMin = "gold"  # "none" | "gold" | "purple"
     stop_mode: CleanupStopMode = "all"  # "all" | "vitality_high"
     return_to_coast: bool = False
-    max_repositions: int = 12
+    max_repositions: int = 24
 
 
 def normalize_target_tab(raw: object) -> TargetBagTab:
@@ -169,11 +173,11 @@ def parse_bag_cleanup_policy(params: dict[str, object]) -> BagCleanupPolicy:
         if isinstance(raw_return, bool)
         else str(raw_return).strip().lower() in ("true", "1", "yes", "on")
     )
-    raw_max_repo = params.get("max_repositions", 12)
+    raw_max_repo = params.get("max_repositions", 24)
     try:
-        max_repositions = max(1, min(40, int(str(raw_max_repo))))
+        max_repositions = max(1, min(50, int(str(raw_max_repo))))
     except (TypeError, ValueError):
-        max_repositions = 12
+        max_repositions = 24
     return BagCleanupPolicy(
         target_tab=normalize_target_tab(params.get("target_tab", "spare")),
         keep_undonated=keep_undonated,
@@ -445,6 +449,54 @@ def detect_detail_rarity(frame: Frame, *, fallback: RarityTier = "common") -> Ra
                 best_dist = d
                 best_tier = tier
     return best_tier if best_tier is not None else fallback
+
+
+def is_backpack_vitality_exhausted_badge(frame: Frame) -> bool:
+    """Zero-OCR detector for the permanent red `!` vitality-exhausted badge on the HUD `E 背包` icon.
+
+    On a friend's planet the `联机生机值已耗尽` center toast only flashes briefly on cast release,
+    whereas the small tree badge at the bottom-right of `E 背包` turns dark red with `!` and stays
+    visible continuously until items are dropped. Requiring the warm-tan backpack icon right above
+    the badge prevents false triggers on menus or loading screens.
+    """
+    if frame.ndim != 3 or frame.shape[0] < 360 or frame.shape[1] < 640:
+        return False
+    h, w = frame.shape[:2]
+    sx, sy = w / 1280.0, h / 720.0
+
+    def _crop(roi: tuple[int, int, int, int]) -> Frame:
+        rx, ry, rw, rh = roi
+        x0 = max(0, min(w - 1, int(round(rx * sx))))
+        y0 = max(0, min(h - 1, int(round(ry * sy))))
+        x1 = max(x0 + 1, min(w, int(round((rx + rw) * sx))))
+        y1 = max(y0 + 1, min(h, int(round((ry + rh) * sy))))
+        return frame[y0:y1, x0:x1]
+
+    bag_patch = _crop(HUD_BACKPACK_ICON_ROI)
+    badge_patch = _crop(HUD_BACKPACK_VITALITY_BADGE_ROI)
+    if bag_patch.size == 0 or badge_patch.size == 0:
+        return False
+
+    area_scale = sx * sy
+    bhsv = cv2.cvtColor(bag_patch, cv2.COLOR_BGR2HSV)
+    tan_px = int(
+        np.count_nonzero(
+            (bhsv[:, :, 0] >= 12) & (bhsv[:, :, 0] <= 32) & (bhsv[:, :, 1] >= 55) & (bhsv[:, :, 2] >= 140)
+        )
+    )
+    if tan_px < int(round(350 * area_scale)):
+        return False
+
+    hsv = cv2.cvtColor(badge_patch, cv2.COLOR_BGR2HSV)
+    red_u8 = (
+        ((hsv[:, :, 0] <= 12) | (hsv[:, :, 0] >= 168)) & (hsv[:, :, 1] >= 100) & (hsv[:, :, 2] >= 90)
+    ).astype(np.uint8)
+    red_px = int(np.count_nonzero(red_u8))
+    if red_px < int(round(120 * area_scale)):
+        return False
+    n_cc, _, stats, _ = cv2.connectedComponentsWithStats(red_u8, connectivity=8)
+    max_cc = int(stats[1:, cv2.CC_STAT_AREA].max()) if n_cc > 1 else 0
+    return max_cc >= int(round(80 * area_scale))
 
 
 def parse_vitality_level(text: str) -> VitalityLevel | None:

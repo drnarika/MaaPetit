@@ -229,8 +229,21 @@ def _drop_selected_item(
     return "dropped", frame
 
 
+def _spiral_primary_dir(attempt_index: int) -> str:
+    """Return the primary direction for `attempt_index` along a non-revisiting expanding grid spiral."""
+    ring = ("left", "backward", "right", "forward")
+    remaining = max(0, int(attempt_index))
+    leg = 0
+    while True:
+        leg_len = (leg // 2) + 1
+        if remaining < leg_len:
+            return ring[leg % 4]
+        remaining -= leg_len
+        leg += 1
+
+
 def _candidate_move_directions(frame: Frame, attempt_index: int) -> tuple[str, ...]:
-    """Order candidate WASD directions away from visible ocean and varied across repositions."""
+    """Order candidate WASD directions away from visible ocean and along a non-revisiting spiral."""
     try:
         ocean = segment_open_ocean(frame)
         ocean_side = detect_ocean_side(frame, ocean_mask=ocean)
@@ -238,14 +251,13 @@ def _candidate_move_directions(frame: Frame, attempt_index: int) -> tuple[str, .
         ocean_side = None
 
     if ocean_side == "left":
-        base = ("right", "backward", "forward", "left")
-    elif ocean_side == "right":
-        base = ("left", "backward", "forward", "right")
-    else:
-        ring = ("left", "backward", "right", "forward")
-        shift = attempt_index % len(ring)
-        base = ring[shift:] + ring[:shift]
-    return base
+        return ("right", "backward", "forward", "left")
+    if ocean_side == "right":
+        return ("left", "backward", "forward", "right")
+    ring = ("left", "backward", "right", "forward")
+    primary = _spiral_primary_dir(attempt_index)
+    idx = ring.index(primary)
+    return ring[idx:] + ring[:idx]
 
 
 def _reposition_for_drop(runtime: Runtime, attempt_index: int, *, label: str) -> str | None:
