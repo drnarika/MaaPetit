@@ -125,6 +125,24 @@ def test_parse_vitality_level() -> None:
     assert bcv.parse_vitality_level("普通文本") is None
 
 
+def test_backpack_vitality_exhausted_badge_detector() -> None:
+    # Healthy HUD: tan backpack + green vitality badge -> False
+    healthy = _make_blank_frame((120, 90, 60))
+    cv2.rectangle(healthy, (1208, 22), (1238, 52), (130, 185, 220), -1)  # warm tan backpack
+    cv2.circle(healthy, (1253, 54), 11, (70, 185, 80), -1)  # green tree badge
+    assert bcv.is_backpack_vitality_exhausted_badge(healthy) is False
+
+    # Exhausted HUD: tan backpack + dark red `!` badge -> True
+    exhausted = healthy.copy()
+    cv2.circle(exhausted, (1253, 54), 11, (45, 50, 175), -1)  # red badge
+    cv2.rectangle(exhausted, (1252, 47), (1254, 57), (245, 245, 245), -1)  # white `!`
+    assert bcv.is_backpack_vitality_exhausted_badge(exhausted) is True
+
+    # Non-HUD screen with red area but no tan backpack icon -> False
+    menu = _make_blank_frame((45, 50, 175))
+    assert bcv.is_backpack_vitality_exhausted_badge(menu) is False
+
+
 def test_synthetic_slot_star_and_rarity_detection() -> None:
     slots_spec: list[tuple[int, int, bcv.RarityTier]] = [
         (933, 92, "gold"),
