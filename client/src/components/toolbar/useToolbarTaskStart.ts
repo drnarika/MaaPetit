@@ -77,6 +77,9 @@ export function useToolbarTaskStart(
   currentControllerName: string | undefined,
   currentResourceName: string | undefined,
   setIsStopping: (value: boolean) => void,
+  queueLoopCallbacksRef?: {
+    current: { onTasksSubmitted?: (instance: Instance, options?: TaskStartOptions) => void } | null;
+  },
 ) {
   const { t } = useTranslation();
   const {
@@ -1404,6 +1407,8 @@ export function useToolbarTaskStart(
         preparation = 'submitted';
 
         await registerSubmittedTaskNames(targetId, startedTaskIds, taskNames);
+
+        queueLoopCallbacksRef?.current?.onTasksSubmitted?.(targetInstance, options || {});
 
         log.info(`实例 ${targetInstance.name}: 任务已提交, task_ids:`, startedTaskIds);
 

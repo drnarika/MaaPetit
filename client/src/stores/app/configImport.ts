@@ -286,6 +286,7 @@ export function prepareConfigImport(
       activeRunStartedAt: previous?.activeRunStartedAt,
       runFrameSize: previous?.runFrameSize,
       schedulePolicies: inst.schedulePolicies,
+      queueLoopCount: inst.queueLoopCount,
       preActions: migratePreActions(inst, 'instances', currentState.lockedSecrets),
     };
   });

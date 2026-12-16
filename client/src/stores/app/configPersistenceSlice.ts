@@ -385,6 +385,7 @@ export function createConfigPersistence(getState: AppStore['getState']) {
           })),
         ),
         schedulePolicies: inst.schedulePolicies,
+        queueLoopCount: inst.queueLoopCount,
         preActions: inst.preActions ?? (isWebUI ? [] : undefined),
       })),
       // WebUI 模式下保留后端原始的外观 & 布局设置，避免覆盖桌面端偏好

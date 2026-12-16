@@ -12,7 +12,14 @@ import {
 import { maaService } from '@/services/maaService';
 import { refreshBackendStates } from '@/services/taskRuntimeSync';
 import clsx from 'clsx';
+import { Repeat } from 'lucide-react';
 import { loggers } from '@/utils';
+import {
+  formatQueueLoopBadge,
+  isQueueLoopEnabled,
+  nextQueueLoopCount,
+  normalizeQueueLoopCount,
+} from '@/utils/queueLoop';
 import { PermissionModal } from './PermissionModal';
 import { PreflightDialog } from '../PreflightDialog';
 import { preflightIssues, type PreflightIssue } from '@/utils/preflight';
@@ -22,14 +29,17 @@ import { runRemoteStartFlow } from '@/services/remoteStartFlow';
 import {
   taskStartService,
   type TaskStartRequestOutcome,
+  type TaskStartOptions,
   type AutoConnectPhase,
 } from '@/services/taskStartService';
 import { useStarVisitStore } from '@/services/starVisitService';
+import type { Instance } from '@/types/interface';
 import { isTaskSelectedForRun } from '@/utils/taskRunFilter';
 import { isTaskAvailable } from '@/utils/developerTasks';
 import { StartStopButton } from './StartStopButton';
 import { TaskListButtons } from './TaskListButtons';
 import { useToolbarHotkeys } from './useToolbarHotkeys';
+import { useToolbarQueueLoop } from './useToolbarQueueLoop';
 import { useToolbarSchedule } from './useToolbarSchedule';
 import { useToolbarTaskStart } from './useToolbarTaskStart';
 
@@ -61,9 +71,12 @@ export function Toolbar({
   const { t } = useTranslation();
   const {
     instance,
+    instances,
+    instanceTaskStatus,
     otherInstanceRunning,
     selectAllTasks,
     collapseAllTasks,
+    updateInstance,
     projectInterface,
     selectedController,
     selectedResource,
@@ -75,12 +88,15 @@ export function Toolbar({
     useShallow((state) => ({
       // 直接派生当前实例（而非渲染时调用 getActiveInstance），保证实例切换或内容变化时重新渲染
       instance: state.instances.find((i) => i.id === state.activeInstanceId) || null,
+      instances: state.instances,
+      instanceTaskStatus: state.instanceTaskStatus,
       // 单流运行互斥（第八章规格 #6）：任一其他自动流运行中时，空闲流禁用「开始任务」
       otherInstanceRunning: state.instances.some(
         (i) => i.id !== state.activeInstanceId && i.isRunning,
       ),
       selectAllTasks: state.selectAllTasks,
       collapseAllTasks: state.collapseAllTasks,
+      updateInstance: state.updateInstance,
       projectInterface: state.projectInterface,
       selectedController: state.selectedController,
       selectedResource: state.selectedResource,
@@ -122,12 +138,27 @@ export function Toolbar({
     (c) => c.name === currentControllerName,
   );
 
+  const queueLoopCallbacksRef = useRef<{
+    onTasksSubmitted?: (instance: Instance, options?: TaskStartOptions) => void;
+  } | null>(null);
   const {
     startTasksForInstance,
     preActionControlledInstanceId,
     preActionControlledInstanceIdRef,
     preActionStopRequestedRef,
-  } = useToolbarTaskStart(currentControllerName, currentResourceName, setIsStopping);
+  } = useToolbarTaskStart(
+    currentControllerName,
+    currentResourceName,
+    setIsStopping,
+    queueLoopCallbacksRef,
+  );
+  const queueLoop = useToolbarQueueLoop({
+    instances,
+    instanceTaskStatus,
+    startTasksForInstance,
+    setAutoConnectPhase,
+  });
+  queueLoopCallbacksRef.current = { onTasksSubmitted: queueLoop.onTasksSubmitted };
   const isPreActionControlledInstance =
     Boolean(instanceId) && preActionControlledInstanceId === instanceId;
   const isStartStopRunning = Boolean(instance?.isRunning) || isPreActionControlledInstance;
@@ -260,6 +291,7 @@ export function Toolbar({
    * handleStartStop 和 handleStopTasks 共用此逻辑以保持行为一致。
    */
   const performStop = async (targetInstanceId: string): Promise<boolean> => {
+    queueLoop.clearQueueLoop(targetInstanceId);
     if (isStopping) return false;
     setIsStopping(true);
     try {
@@ -377,9 +409,49 @@ export function Toolbar({
     />
   );
 
+  const currentLoopCount = normalizeQueueLoopCount(instance?.queueLoopCount);
+  const activeLoopInfo = instance ? queueLoop.queueLoopState[instance.id] : undefined;
+  const loopBadge = formatQueueLoopBadge(currentLoopCount, activeLoopInfo?.round);
+  const loopEnabled = isQueueLoopEnabled(currentLoopCount);
+
+  const handleCycleQueueLoop = () => {
+    if (!instance || isStartStopRunning) return;
+    const next = nextQueueLoopCount(instance.queueLoopCount);
+    updateInstance(instance.id, { queueLoopCount: next });
+  };
+
+  const queueLoopTitle = loopEnabled
+    ? currentLoopCount === 0
+      ? t('taskList.queueLoopInfiniteTitle')
+      : t('taskList.queueLoopCountTitle', { count: currentLoopCount })
+    : t('taskList.queueLoopOffTitle');
+
+  const queueLoopButton = instance ? (
+    <button
+      type="button"
+      onClick={handleCycleQueueLoop}
+      disabled={isStartStopRunning}
+      className={clsx(
+        desktopHeaderMode
+          ? 'mp-btn mp-btn-sm shrink-0 whitespace-nowrap'
+          : 'flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 transition-colors',
+        loopEnabled
+          ? 'border-accent/50 bg-accent/12 text-accent font-semibold'
+          : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
+        isStartStopRunning && 'opacity-60 cursor-not-allowed',
+      )}
+      title={queueLoopTitle}
+      aria-label={queueLoopTitle}
+    >
+      <Repeat className="w-3.5 h-3.5 shrink-0" />
+      {loopBadge && <span className="tabular-nums text-[11px]">{loopBadge}</span>}
+    </button>
+  ) : null;
+
   const barContent = desktopHeaderMode ? (
     <div className={clsx('inline-flex items-center gap-1.5 md:gap-2 shrink-0', className)}>
       {isMobile && <MinimapToolbarButtons placement="header" />}
+      {queueLoopButton}
       {scheduleControl}
       {startStopButton}
     </div>
@@ -405,6 +477,7 @@ export function Toolbar({
       {/* 右侧执行按钮组 */}
       <div className="flex items-center gap-1.5 relative shrink-0">
         <MinimapToolbarButtons />
+        {queueLoopButton}
         {/* 定时执行按钮和状态气泡 */}
         {scheduleControl}
 

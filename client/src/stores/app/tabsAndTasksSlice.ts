@@ -222,6 +222,7 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
               collapsedOptions: t.collapsedOptions,
             })),
             schedulePolicies: instanceToClose.schedulePolicies,
+            queueLoopCount: instanceToClose.queueLoopCount,
             preActions: instanceToClose.preActions,
           };
           // 添加到列表头部，并限制最大条目数
@@ -920,6 +921,7 @@ export function createTabsAndTasksSlice(set: AppStore['setState'], get: AppStore
         })),
         isRunning: false,
         schedulePolicies: normalizeSchedulePolicies(closedInstance),
+        queueLoopCount: closedInstance.queueLoopCount,
         preActions: migratePreActions(closedInstance, 'recentlyClosed', state.lockedSecrets),
       };
 
