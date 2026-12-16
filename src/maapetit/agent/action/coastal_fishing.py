@@ -42,7 +42,7 @@ from maa.custom_action import CustomAction
 
 from maapetit.agent.action.auto_recovery import parse_recovery_star_code, recover_position
 from maapetit.agent.action.bag_cleanup import run_bag_cleanup
-from maapetit.agent.bag_cleanup_vision import parse_bag_cleanup_policy
+from maapetit.agent.bag_cleanup_vision import is_backpack_vitality_exhausted_badge, parse_bag_cleanup_policy
 from maapetit.agent.img_types import Frame
 from maapetit.agent.claim_assist import (
     CollectionAssistVision,
@@ -329,9 +329,9 @@ class CoastalFishingAction(CustomAction):
         allow_start_map_return = not auto_recover and not legacy_steering and bool(params.get("allow_start_map_return", False))
         vitality_cleanup = (not patrol_only) and bool(params.get("vitality_cleanup", False))
         try:
-            vitality_cleanup_max_cycles = max(1, min(20, int(str(params.get("vitality_cleanup_max_cycles", 5)))))
+            vitality_cleanup_max_cycles = max(1, min(100, int(str(params.get("vitality_cleanup_max_cycles", 50)))))
         except (TypeError, ValueError):
-            vitality_cleanup_max_cycles = 5
+            vitality_cleanup_max_cycles = 50
         vitality_cleanup_policy = parse_bag_cleanup_policy(
             {
                 "target_tab": "spare",
@@ -442,6 +442,8 @@ class CoastalFishingAction(CustomAction):
         auto_recoveries = 0
         auto_recovery_ok = 0
         vitality_cleanup_cycles = 0
+        vitality_badge_streak = 0
+        force_vitality_check = False
         harvest_counts: Counter[str] = Counter()
         stats_tracker = (
             None
@@ -961,17 +963,39 @@ class CoastalFishingAction(CustomAction):
                         case _ as unreachable:
                             assert_never(unreachable)
 
-                # 1. Periodic multiplayer vitality stop guard (scoped to toast ROI to avoid full-screen OCR stalls).
-                if (not patrol_only) and now - last_bag_check_at >= 3.0:
-                    last_bag_check_at = now
-                    if runtime.find_text(MULTIPLAYER_VITALITY_EXHAUSTED_KEYWORDS, roi=CENTER_TOAST_ROI, frame=frame, ignore_case=True) is not None:
+                # 1. Multiplayer vitality guard:
+                #    - Zero-OCR permanent red `!` badge on the HUD `E 背包` icon (2 consecutive frames)
+                #    - Periodic or immediate post-`no_reticle` OCR of `CENTER_TOAST_ROI` (catches the brief
+                #      `联机生机值已耗尽` toast that flashes on cast release)
+                if not patrol_only:
+                    if vitality_cleanup and is_backpack_vitality_exhausted_badge(frame):
+                        vitality_badge_streak += 1
+                    else:
+                        vitality_badge_streak = 0
+                    vitality_exhausted_hit = vitality_cleanup and vitality_badge_streak >= 2
+                    if (not vitality_exhausted_hit) and (force_vitality_check or now - last_bag_check_at >= 3.0):
+                        last_bag_check_at = now
+                        force_vitality_check = False
+                        vitality_exhausted_hit = (
+                            runtime.find_text(
+                                MULTIPLAYER_VITALITY_EXHAUSTED_KEYWORDS,
+                                roi=CENTER_TOAST_ROI,
+                                frame=frame,
+                                ignore_case=True,
+                            )
+                            is not None
+                        )
+                    else:
+                        force_vitality_check = False
+                    if vitality_exhausted_hit:
                         if vitality_cleanup and vitality_cleanup_cycles < vitality_cleanup_max_cycles:
                             _brake_live_sprint()
                             _stop_walking()
                             adapter.release()
                             _reset_contour_pier_state()
+                            trigger_src = "背包红色生态耗尽图标" if vitality_badge_streak >= 2 else "「联机生机值已耗尽」提示"
                             runtime.log(
-                                f"检测到「联机生机值已耗尽」，启动第 {vitality_cleanup_cycles + 1}/{vitality_cleanup_max_cycles} 次自动理包并返海继续钓鱼……"
+                                f"检测到{trigger_src}，启动第 {vitality_cleanup_cycles + 1}/{vitality_cleanup_max_cycles} 次自动理包并返海继续钓鱼……"
                             )
                             inland_dir = "right" if ocean_side == "left" else "left"
                             runtime.hold_key(inland_dir, 1.0)
@@ -987,6 +1011,7 @@ class CoastalFishingAction(CustomAction):
                                 break
                             if cleanup_res.dropped_stacks > 0:
                                 vitality_cleanup_cycles += 1
+                                vitality_badge_streak = 0
                                 fresh = _prepare_patrol_start(after_pier=True)
                                 if runtime.stopped or _check_stop_reached() is not None:
                                     break
@@ -1779,6 +1804,11 @@ class CoastalFishingAction(CustomAction):
                                     if verify_yaw:
                                         _nav_ctrl.relative_camera(runtime.controller, -verify_yaw, 0)
                                         runtime.sleep(0.08)
+                                    if cancel_reason_str == "no_reticle":
+                                        # On a friend's planet, releasing cast with exhausted vitality flashes
+                                        # 「联机生机值已耗尽」 right after mouse-up; inspect immediately next tick.
+                                        runtime.sleep(0.18)
+                                        force_vitality_check = True
                                     if cancel_reason_str == "out_of_range" and not recast_used:
                                         range_retry = RouteRecast(patrol_target, walk_clock.elapsed, task_time.monotonic())
                                         runtime.log("抛竿越界，继续沿岸巡逻，靠近原鱼影后再试。", detail=True)
