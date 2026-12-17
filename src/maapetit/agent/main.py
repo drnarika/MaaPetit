@@ -38,6 +38,7 @@ import maapetit.agent.action.daily_config
 import maapetit.agent.action.daily_tasks
 import maapetit.agent.action.exploration
 import maapetit.agent.action.flower_placement
+import maapetit.agent.action.food_share
 import maapetit.agent.action.game_key
 import maapetit.agent.action.inland_lake_fishing
 import maapetit.agent.action.island_map

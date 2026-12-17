@@ -180,7 +180,8 @@
     "tasks/Navigation.json",
     "tasks/Presets.json",
     "tasks/AutoRecovery.json",
-    "tasks/BagCleanup.json"
+    "tasks/BagCleanup.json",
+    "tasks/FoodShare.json"
   ],
   "task": []
 }
