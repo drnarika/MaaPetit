@@ -181,7 +181,8 @@
     "tasks/Presets.json",
     "tasks/AutoRecovery.json",
     "tasks/CustomMovement.json",
-    "tasks/BagCleanup.json"
+    "tasks/BagCleanup.json",
+    "tasks/FoodShare.json"
   ],
   "task": []
 }

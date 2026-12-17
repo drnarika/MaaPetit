@@ -1,0 +1,108 @@
+{
+  "task": [
+    {
+      "name": "food_share",
+      "label": "$task.food_share.label",
+      "description": "$task.food_share.description",
+      "group": [
+        "periodic"
+      ],
+      "default_check": false,
+      "entry": "MaaPetit_FoodShare",
+      "controller": [
+        "petit_windows",
+        "petit_linux_gamescope",
+        "petit_linux_portal",
+        "petit_macos"
+      ],
+      "option": [
+        "FoodShare_Role",
+        "FoodShare_Loops"
+      ]
+    }
+  ],
+  "option": {
+    "FoodShare_Role": {
+      "type": "select",
+      "label": "$option.FoodShare_Role.label",
+      "description": "$option.FoodShare_Role.description",
+      "default_case": "giver",
+      "cases": [
+        {
+          "name": "giver",
+          "label": "$option.FoodShare_Role.giver",
+          "pipeline_override": {
+            "MaaPetit_FoodShare": {
+              "custom_action_param": {
+                "role": "giver"
+              }
+            }
+          }
+        },
+        {
+          "name": "receiver",
+          "label": "$option.FoodShare_Role.receiver",
+          "pipeline_override": {
+            "MaaPetit_FoodShare": {
+              "custom_action_param": {
+                "role": "receiver"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "FoodShare_Loops": {
+      "type": "select",
+      "label": "$option.FoodShare_Loops.label",
+      "description": "$option.FoodShare_Loops.description",
+      "default_case": "infinite",
+      "cases": [
+        {
+          "name": "infinite",
+          "label": "$option.FoodShare_Loops.infinite",
+          "pipeline_override": {
+            "MaaPetit_FoodShare": {
+              "custom_action_param": {
+                "max_cycles": 0
+              }
+            }
+          }
+        },
+        {
+          "name": "10",
+          "label": "$option.FoodShare_Loops.10",
+          "pipeline_override": {
+            "MaaPetit_FoodShare": {
+              "custom_action_param": {
+                "max_cycles": 10
+              }
+            }
+          }
+        },
+        {
+          "name": "50",
+          "label": "$option.FoodShare_Loops.50",
+          "pipeline_override": {
+            "MaaPetit_FoodShare": {
+              "custom_action_param": {
+                "max_cycles": 50
+              }
+            }
+          }
+        },
+        {
+          "name": "200",
+          "label": "$option.FoodShare_Loops.200",
+          "pipeline_override": {
+            "MaaPetit_FoodShare": {
+              "custom_action_param": {
+                "max_cycles": 200
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

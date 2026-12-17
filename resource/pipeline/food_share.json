@@ -1,0 +1,7 @@
+{
+  "MaaPetit_FoodShare": {
+    "recognition": "DirectHit",
+    "action": "Custom",
+    "custom_action": "maapetit.food_share"
+  }
+}
