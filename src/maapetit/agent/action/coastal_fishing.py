@@ -3420,6 +3420,7 @@ class CoastalFishingAction(CustomAction):
         auto_recovery_ok = 0
         vitality_cleanup_cycles = 0
         vitality_badge_streak = 0
+        vitality_badge_cooldown_until = 0.0
         force_vitality_check = False
         harvest_counts: Counter[str] = Counter()
         stats_tracker = (
@@ -3940,15 +3941,22 @@ class CoastalFishingAction(CustomAction):
                             assert_never(unreachable)
 
                 # 1. Multiplayer vitality guard:
-                #    - Zero-OCR permanent red `!` badge on the HUD `E 背包` icon (2 consecutive frames)
+                #    - Zero-OCR permanent crimson `!` badge on the HUD `E 背包` icon (3 consecutive frames)
                 #    - Periodic or immediate post-`no_reticle` OCR of `CENTER_TOAST_ROI` (catches the brief
                 #      `联机生机值已耗尽` toast that flashes on cast release)
                 if not patrol_only:
-                    if vitality_cleanup and is_backpack_vitality_exhausted_badge(frame):
+                    if (
+                        vitality_cleanup
+                        and now >= vitality_badge_cooldown_until
+                        and is_backpack_vitality_exhausted_badge(
+                            frame,
+                            horizontal_scale=getattr(runtime, "capture_horizontal_scale", 1.0),
+                        )
+                    ):
                         vitality_badge_streak += 1
                     else:
                         vitality_badge_streak = 0
-                    vitality_exhausted_hit = vitality_cleanup and vitality_badge_streak >= 2
+                    vitality_exhausted_hit = vitality_cleanup and vitality_badge_streak >= 3
                     if (not vitality_exhausted_hit) and (force_vitality_check or now - last_bag_check_at >= 3.0):
                         last_bag_check_at = now
                         force_vitality_check = False
@@ -3969,7 +3977,8 @@ class CoastalFishingAction(CustomAction):
                             _stop_walking()
                             adapter.release()
                             _reset_contour_pier_state()
-                            trigger_src = "背包红色生态耗尽图标" if vitality_badge_streak >= 2 else "「联机生机值已耗尽」提示"
+                            badge_triggered = vitality_badge_streak >= 3
+                            trigger_src = "背包红色生态耗尽图标" if badge_triggered else "「联机生机值已耗尽」提示"
                             runtime.log(
                                 f"检测到{trigger_src}，启动第 {vitality_cleanup_cycles + 1}/{vitality_cleanup_max_cycles} 次自动理包并返海继续钓鱼……"
                             )
@@ -3985,8 +3994,23 @@ class CoastalFishingAction(CustomAction):
                             )
                             if runtime.stopped:
                                 break
-                            if cleanup_res.dropped_stacks > 0:
-                                vitality_cleanup_cycles += 1
+                            not_exhausted = (
+                                cleanup_res.vitality_level is not None
+                                and cleanup_res.vitality_level != "exhausted"
+                            )
+                            if cleanup_res.dropped_stacks > 0 or not_exhausted:
+                                if cleanup_res.dropped_stacks > 0:
+                                    vitality_cleanup_cycles += 1
+                                else:
+                                    level_cn = {
+                                        "high": "高",
+                                        "medium": "中",
+                                        "low": "低",
+                                    }.get(str(cleanup_res.vitality_level), str(cleanup_res.vitality_level))
+                                    runtime.log(
+                                        f"背包内确认联机生机值当前为「{level_cn}」（未耗尽，无需停止），直接返海继续钓鱼。"
+                                    )
+                                    vitality_badge_cooldown_until = task_time.monotonic() + 20.0
                                 vitality_badge_streak = 0
                                 fresh = _prepare_patrol_start(after_pier=True)
                                 if runtime.stopped or _check_stop_reached() is not None:
@@ -4012,7 +4036,8 @@ class CoastalFishingAction(CustomAction):
                                     last_bag_check_at = task_time.monotonic()
                                     stall_grace_until = task_time.monotonic() + 2.5
                                     stop_ctrl.restart_no_catch_timer()
-                                    runtime.log("自动理包完成并已返回海岸，继续海岸巡逻自动钓鱼。")
+                                    if cleanup_res.dropped_stacks > 0:
+                                        runtime.log("自动理包完成并已返回海岸，继续海岸巡逻自动钓鱼。")
                                     continue
                                 coast_search_failed = True
                                 stop_reason = "理包完成后未能重新找到海岸"

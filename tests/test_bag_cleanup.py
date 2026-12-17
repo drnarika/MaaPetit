@@ -129,13 +129,19 @@ def test_backpack_vitality_exhausted_badge_detector() -> None:
     # Healthy HUD: tan backpack + green vitality badge -> False
     healthy = _make_blank_frame((120, 90, 60))
     cv2.rectangle(healthy, (1208, 22), (1238, 52), (130, 185, 220), -1)  # warm tan backpack
-    cv2.circle(healthy, (1253, 54), 11, (70, 185, 80), -1)  # green tree badge
+    cv2.circle(healthy, (1250, 52), 9, (70, 185, 80), -1)  # green tree badge inside core (1240..1260, 42..61)
     assert bcv.is_backpack_vitality_exhausted_badge(healthy) is False
 
-    # Exhausted HUD: tan backpack + dark red `!` badge -> True
+    # Sunset warm-orange sand/sky surrounding a healthy green tree badge -> MUST stay False!
+    sunset_healthy = _make_blank_frame((70, 130, 220))  # warm sunset orange (H ~ 11)
+    cv2.rectangle(sunset_healthy, (1208, 22), (1238, 52), (130, 185, 220), -1)
+    cv2.circle(sunset_healthy, (1250, 52), 9, (70, 185, 80), -1)
+    assert bcv.is_backpack_vitality_exhausted_badge(sunset_healthy) is False
+
+    # Exhausted HUD: tan backpack + dark crimson `!` badge -> True
     exhausted = healthy.copy()
-    cv2.circle(exhausted, (1253, 54), 11, (45, 50, 175), -1)  # red badge
-    cv2.rectangle(exhausted, (1252, 47), (1254, 57), (245, 245, 245), -1)  # white `!`
+    cv2.circle(exhausted, (1250, 52), 10, (45, 50, 175), -1)  # crimson badge
+    cv2.rectangle(exhausted, (1249, 46), (1251, 56), (245, 245, 245), -1)  # white `!`
     assert bcv.is_backpack_vitality_exhausted_badge(exhausted) is True
 
     # Non-HUD screen with red area but no tan backpack icon -> False
