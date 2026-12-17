@@ -14,6 +14,7 @@ from typing import Literal
 import cv2
 import numpy as np
 
+from maapetit.agent.game_view import hud_roi
 from maapetit.agent.img_types import F32Array, Frame
 
 TargetBagTab = Literal["spare", "creatures"]
@@ -48,10 +49,11 @@ DETAIL_SLIDER_CANCEL_ROI: tuple[int, int, int, int] = (595, 545, 285, 95)
 # Top-left multiplayer vitality banner & upper-center ground-full toast ROIs.
 VITALITY_BANNER_ROI: tuple[int, int, int, int] = (10, 5, 340, 88)
 GROUND_FULL_TOAST_ROI: tuple[int, int, int, int] = (440, 105, 400, 115)
-# Top-right main HUD `E 背包` icon and its bottom-right multiplayer vitality badge.
-# Healthy vitality shows a green tree badge (0 red px); exhausted vitality turns dark red `!` (~250-310 red px).
+# Top-right main HUD `E 背包` icon and its bottom-right multiplayer vitality tree-core badge.
+# Healthy vitality shows a solid green tree (`green >= 240`, `crimson == 0`); exhausted vitality
+# turns the tree core dark crimson `!` (`crimson >= 150`, `green <= 50`).
 HUD_BACKPACK_ICON_ROI: tuple[int, int, int, int] = (1206, 20, 34, 34)
-HUD_BACKPACK_VITALITY_BADGE_ROI: tuple[int, int, int, int] = (1238, 40, 30, 28)
+HUD_BACKPACK_VITALITY_BADGE_ROI: tuple[int, int, int, int] = (1240, 42, 20, 19)
 
 # Keywords (CN + EN fallback).
 BAG_HEADER_SPARE_KEYWORDS: tuple[str, ...] = ("备用",)
@@ -451,21 +453,23 @@ def detect_detail_rarity(frame: Frame, *, fallback: RarityTier = "common") -> Ra
     return best_tier if best_tier is not None else fallback
 
 
-def is_backpack_vitality_exhausted_badge(frame: Frame) -> bool:
-    """Zero-OCR detector for the permanent red `!` vitality-exhausted badge on the HUD `E 背包` icon.
+def is_backpack_vitality_exhausted_badge(frame: Frame, *, horizontal_scale: float = 1.0) -> bool:
+    """Zero-OCR detector for the permanent crimson `!` vitality-exhausted badge on the HUD `E 背包` icon.
 
-    On a friend's planet the `联机生机值已耗尽` center toast only flashes briefly on cast release,
-    whereas the small tree badge at the bottom-right of `E 背包` turns dark red with `!` and stays
-    visible continuously until items are dropped. Requiring the warm-tan backpack icon right above
-    the badge prevents false triggers on menus or loading screens.
+    Tightly inspects only the tree badge core `(1240, 42, 20, 19)` (`380 px`), requiring:
+    1. Warm-tan backpack icon above-left (rejects menus / loading screens);
+    2. True crimson pixels (`H <= 6 or H >= 170`, `S >= 120`, `R - G >= 50`, `R >= 115`) so warm
+       sunset sand or orange background reflections cannot trigger;
+    3. Absence of the normal green tree inside the core (`green_px <= 70` vs `250+` when healthy).
     """
     if frame.ndim != 3 or frame.shape[0] < 360 or frame.shape[1] < 640:
         return False
     h, w = frame.shape[:2]
     sx, sy = w / 1280.0, h / 720.0
+    hs = max(0.4, min(1.0, float(horizontal_scale)))
 
     def _crop(roi: tuple[int, int, int, int]) -> Frame:
-        rx, ry, rw, rh = roi
+        rx, ry, rw, rh = hud_roi(roi, hs) if hs < 0.999 else roi
         x0 = max(0, min(w - 1, int(round(rx * sx))))
         y0 = max(0, min(h - 1, int(round(ry * sy))))
         x1 = max(x0 + 1, min(w, int(round((rx + rw) * sx))))
@@ -477,7 +481,7 @@ def is_backpack_vitality_exhausted_badge(frame: Frame) -> bool:
     if bag_patch.size == 0 or badge_patch.size == 0:
         return False
 
-    area_scale = sx * sy
+    area_scale = sx * sy * hs
     bhsv = cv2.cvtColor(bag_patch, cv2.COLOR_BGR2HSV)
     tan_px = int(
         np.count_nonzero(
@@ -488,15 +492,29 @@ def is_backpack_vitality_exhausted_badge(frame: Frame) -> bool:
         return False
 
     hsv = cv2.cvtColor(badge_patch, cv2.COLOR_BGR2HSV)
-    red_u8 = (
-        ((hsv[:, :, 0] <= 12) | (hsv[:, :, 0] >= 168)) & (hsv[:, :, 1] >= 100) & (hsv[:, :, 2] >= 90)
+    g_ch = badge_patch[:, :, 1].astype(np.int16)
+    r_ch = badge_patch[:, :, 2].astype(np.int16)
+    crimson_u8 = (
+        ((hsv[:, :, 0] <= 6) | (hsv[:, :, 0] >= 170))
+        & (hsv[:, :, 1] >= 120)
+        & ((r_ch - g_ch) >= 50)
+        & (r_ch >= 115)
     ).astype(np.uint8)
-    red_px = int(np.count_nonzero(red_u8))
-    if red_px < int(round(120 * area_scale)):
+    crimson_px = int(np.count_nonzero(crimson_u8))
+    if crimson_px < int(round(90 * area_scale)):
         return False
-    n_cc, _, stats, _ = cv2.connectedComponentsWithStats(red_u8, connectivity=8)
+
+    green_px = int(
+        np.count_nonzero(
+            (hsv[:, :, 0] >= 35) & (hsv[:, :, 0] <= 90) & (hsv[:, :, 1] >= 65) & (hsv[:, :, 2] >= 95)
+        )
+    )
+    if green_px > int(round(70 * area_scale)):
+        return False
+
+    n_cc, _, stats, _ = cv2.connectedComponentsWithStats(crimson_u8, connectivity=8)
     max_cc = int(stats[1:, cv2.CC_STAT_AREA].max()) if n_cc > 1 else 0
-    return max_cc >= int(round(80 * area_scale))
+    return max_cc >= int(round(65 * area_scale))
 
 
 def parse_vitality_level(text: str) -> VitalityLevel | None:
