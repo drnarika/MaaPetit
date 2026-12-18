@@ -548,6 +548,67 @@ def grid_diff_score(frame_a: Frame, frame_b: Frame) -> float:
     return float(np.mean(cv2.absdiff(a, b)))
 
 
+_MOVE_RING: tuple[str, ...] = ("left", "backward", "right", "forward")
+_MOVE_TIE_ORDER: tuple[str, ...] = ("backward", "left", "right", "forward")
+
+
+def _spiral_primary_dir(attempt_index: int) -> str:
+    """Return the primary direction for `attempt_index` along a non-revisiting expanding spiral."""
+    remaining = max(0, int(attempt_index))
+    leg = 0
+    while True:
+        leg_len = (leg // 2) + 1
+        if remaining < leg_len:
+            return _MOVE_RING[leg % 4]
+        remaining -= leg_len
+        leg += 1
+
+
+def _spiral_direction_order(attempt_index: int) -> tuple[str, ...]:
+    primary = _spiral_primary_dir(attempt_index)
+    idx = _MOVE_RING.index(primary)
+    return _MOVE_RING[idx:] + _MOVE_RING[:idx]
+
+
+def ocean_away_direction_order(
+    ocean_mask: Frame | None,
+    *,
+    attempt_index: int = 0,
+) -> tuple[str, ...]:
+    """Order WASD directions away from the dominant ocean mass in screen space.
+
+    Uses the ocean mask centroid relative to the screen centre so ocean across the TOP
+    yields `backward` first (inland) instead of sideways moves along the shoreline, ocean
+    on the left yields `right`, ocean on the right yields `left`, and ocean at the bottom
+    yields `forward`. Falls back to a non-revisiting spiral when no meaningful ocean is seen.
+    """
+    if ocean_mask is None or ocean_mask.ndim != 2 or ocean_mask.size == 0:
+        return _spiral_direction_order(attempt_index)
+    h, w = ocean_mask.shape
+    if h < 2 or w < 2:
+        return _spiral_direction_order(attempt_index)
+    ys, xs = np.nonzero(ocean_mask > 0)
+    if xs.size == 0 or xs.size < max(6000, int(0.006 * h * w)):
+        return _spiral_direction_order(attempt_index)
+    cx = (float(xs.mean()) / float(w - 1)) * 2.0 - 1.0
+    cy = (float(ys.mean()) / float(h - 1)) * 2.0 - 1.0
+    away_x, away_y = -cx, -cy
+    if abs(away_x) < 0.06 and abs(away_y) < 0.06:
+        return _spiral_direction_order(attempt_index)
+    scores = {
+        "left": -away_x,
+        "right": away_x,
+        "forward": -away_y,
+        "backward": away_y,
+    }
+    return tuple(
+        sorted(
+            _MOVE_RING,
+            key=lambda direction: (-scores[direction], _MOVE_TIE_ORDER.index(direction)),
+        )
+    )
+
+
 def slot_still_occupied(frame: Frame, slot: BagSlot) -> bool:
     """Return True if the slot position still contains an item (vs empty cream circle)."""
     if frame.ndim != 3:
