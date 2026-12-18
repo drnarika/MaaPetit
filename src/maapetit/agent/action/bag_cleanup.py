@@ -42,6 +42,7 @@ from maapetit.agent.bag_cleanup_vision import (
     grid_diff_score,
     is_bag_panel_visible,
     is_detail_card_visible,
+    ocean_away_direction_order,
     parse_bag_cleanup_policy,
     parse_vitality_level,
     should_keep_item,
@@ -229,35 +230,13 @@ def _drop_selected_item(
     return "dropped", frame
 
 
-def _spiral_primary_dir(attempt_index: int) -> str:
-    """Return the primary direction for `attempt_index` along a non-revisiting expanding grid spiral."""
-    ring = ("left", "backward", "right", "forward")
-    remaining = max(0, int(attempt_index))
-    leg = 0
-    while True:
-        leg_len = (leg // 2) + 1
-        if remaining < leg_len:
-            return ring[leg % 4]
-        remaining -= leg_len
-        leg += 1
-
-
 def _candidate_move_directions(frame: Frame, attempt_index: int) -> tuple[str, ...]:
-    """Order candidate WASD directions away from visible ocean and along a non-revisiting spiral."""
+    """Order candidate WASD directions away from the dominant visible ocean mass."""
     try:
         ocean = segment_open_ocean(frame)
-        ocean_side = detect_ocean_side(frame, ocean_mask=ocean)
     except Exception:
-        ocean_side = None
-
-    if ocean_side == "left":
-        return ("right", "backward", "forward", "left")
-    if ocean_side == "right":
-        return ("left", "backward", "forward", "right")
-    ring = ("left", "backward", "right", "forward")
-    primary = _spiral_primary_dir(attempt_index)
-    idx = ring.index(primary)
-    return ring[idx:] + ring[:idx]
+        ocean = None
+    return ocean_away_direction_order(ocean, attempt_index=attempt_index)
 
 
 def _reposition_for_drop(runtime: Runtime, attempt_index: int, *, label: str) -> str | None:
