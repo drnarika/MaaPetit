@@ -550,3 +550,31 @@ def test_map_return_friend_planet_name_discovery_and_heading_probe() -> None:
     assert (side, ok, uname) == ("left", True, "长息")
     # Moved North (0°), west coast is at 270° -> must turn left (-90° ≈ -720px).
     assert sum(yaws) < -500
+
+
+def test_ocean_away_direction_prefers_inland_when_sea_is_on_top() -> None:
+    mask = np.zeros((720, 1280), dtype=np.uint8)
+    mask[0:260, :] = 255
+    order = bcv.ocean_away_direction_order(mask)
+    assert order[0] == "backward"
+    assert order[-1] == "forward"
+
+
+def test_ocean_away_direction_left_right_and_bottom() -> None:
+    left = np.zeros((720, 1280), dtype=np.uint8)
+    left[:, :300] = 255
+    assert bcv.ocean_away_direction_order(left)[0] == "right"
+
+    right = np.zeros((720, 1280), dtype=np.uint8)
+    right[:, 980:] = 255
+    assert bcv.ocean_away_direction_order(right)[0] == "left"
+
+    bottom = np.zeros((720, 1280), dtype=np.uint8)
+    bottom[520:, :] = 255
+    assert bcv.ocean_away_direction_order(bottom)[0] == "forward"
+
+
+def test_ocean_away_direction_falls_back_to_spiral_without_ocean() -> None:
+    empty = np.zeros((720, 1280), dtype=np.uint8)
+    assert bcv.ocean_away_direction_order(empty, attempt_index=0)[0] == "left"
+    assert bcv.ocean_away_direction_order(None, attempt_index=1)[0] == "backward"
