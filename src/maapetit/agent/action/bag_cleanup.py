@@ -43,6 +43,7 @@ from maapetit.agent.bag_cleanup_vision import (
     is_bag_panel_visible,
     is_detail_card_visible,
     ocean_away_direction_order,
+    ocean_away_direction_order_or_none,
     parse_bag_cleanup_policy,
     parse_vitality_level,
     should_keep_item,
@@ -61,7 +62,7 @@ _SCROLL_DIFF_MIN = 3.5
 _MAX_SCROLL_PAGES = 12
 _MAX_SLOTS_PER_RUN = 160
 _REPOSITION_WALK_S = 1.15
-_REPOSITION_MOTION_MIN_MAD = 3.0
+_REPOSITION_MOTION_MIN_MAD = 4.5
 _ESCAPE_AFTER_FULL = 3
 _ESCAPE_MID_WALK_AFTER_STEPS = 12
 _ESCAPE_LONG_WALK_AFTER_STEPS = 20
@@ -235,13 +236,20 @@ def _drop_selected_item(
     return "dropped", frame
 
 
-def _candidate_move_directions(frame: Frame, attempt_index: int) -> tuple[str, ...]:
-    """Order candidate WASD directions away from the dominant visible ocean mass."""
+def _ocean_away_directions(frame: Frame) -> tuple[str, ...] | None:
     try:
         ocean = segment_open_ocean(frame)
     except Exception:
         ocean = None
-    return ocean_away_direction_order(ocean, attempt_index=attempt_index)
+    return ocean_away_direction_order_or_none(ocean)
+
+
+def _candidate_move_directions(frame: Frame, attempt_index: int) -> tuple[str, ...]:
+    """Order candidate WASD directions away from the dominant visible ocean mass."""
+    order = _ocean_away_directions(frame)
+    if order is not None:
+        return order
+    return ocean_away_direction_order(None, attempt_index=attempt_index)
 
 
 def _preferred_direction_order(preferred: str) -> tuple[str, ...]:
@@ -276,11 +284,20 @@ def _reposition_for_drop(
     before = runtime.capture()
     if runtime.stopped:
         return None
-    directions = (
-        _preferred_direction_order(preferred_dir)
-        if preferred_dir is not None
-        else _candidate_move_directions(before, attempt_index)
-    )
+    away_order = _ocean_away_directions(before)
+    if preferred_dir is not None:
+        # Never keep pushing into the ocean: if the locked direction now points toward the
+        # visible sea, switch to the most-away direction and order fallbacks by ocean-away.
+        if away_order is not None:
+            if preferred_dir == away_order[-1]:
+                preferred_dir = away_order[0]
+            directions = (preferred_dir,) + tuple(d for d in away_order if d != preferred_dir)
+        else:
+            directions = _preferred_direction_order(preferred_dir)
+    elif away_order is not None:
+        directions = away_order
+    else:
+        directions = ocean_away_direction_order(None, attempt_index=attempt_index)
     for direction in directions:
         if runtime.stopped:
             return None

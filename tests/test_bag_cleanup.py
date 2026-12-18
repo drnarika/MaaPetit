@@ -586,6 +586,39 @@ def test_ocean_away_direction_falls_back_to_spiral_without_ocean() -> None:
     assert bcv.ocean_away_direction_order(None, attempt_index=1)[0] == "backward"
 
 
+def test_reposition_preferred_dir_avoid_steering_into_visible_ocean() -> None:
+    rt = _FakeRuntime(
+        items=[{"name": "鱼A", "undonated": False, "stars": 1, "rarity": "common", "count": 1}],
+        ground_capacity=1,
+    )
+    rt.blocked_dirs = {"right"}
+    ocean = np.zeros((720, 1280), dtype=np.uint8)
+    ocean[0:260, :700] = 255  # sea at top-left -> away order: backward, right, left, forward
+    with patch.object(bc, "segment_open_ocean", return_value=ocean):
+        moved = bc._reposition_for_drop(
+            rt, 0, label="test", preferred_dir="right", walk_seconds=1.15  # type: ignore[arg-type]
+        )
+    # `right` is blocked; the next candidate must be away from the sea (`backward`),
+    # never the toward-ocean fallback `forward` from the old hard-coded rotation.
+    assert moved == "backward"
+    assert rt.moved_ok and rt.moved_ok[0][0] == "backward"
+
+
+def test_reposition_flips_preferred_dir_when_it_points_into_ocean() -> None:
+    rt = _FakeRuntime(
+        items=[{"name": "鱼A", "undonated": False, "stars": 1, "rarity": "common", "count": 1}],
+        ground_capacity=1,
+    )
+    rt.blocked_dirs = set()
+    ocean = np.zeros((720, 1280), dtype=np.uint8)
+    ocean[0:260, :700] = 255
+    with patch.object(bc, "segment_open_ocean", return_value=ocean):
+        moved = bc._reposition_for_drop(
+            rt, 0, label="test", preferred_dir="forward", walk_seconds=1.15  # type: ignore[arg-type]
+        )
+    assert moved == "backward"
+
+
 def test_run_bag_cleanup_escapes_large_forbidden_zone_with_consistent_direction() -> None:
     rt = _FakeRuntime(
         items=[{"name": "鱼A", "undonated": False, "stars": 1, "rarity": "common", "count": 1}],

@@ -44,7 +44,7 @@ from maapetit.agent.action.auto_recovery import parse_recovery_star_code, recove
 from maapetit.agent.action.bag_cleanup import run_bag_cleanup
 from maapetit.agent.bag_cleanup_vision import (
     is_backpack_vitality_exhausted_badge,
-    ocean_away_direction_order,
+    ocean_away_direction_order_or_none,
     parse_bag_cleanup_policy,
 )
 from maapetit.agent.img_types import Frame
@@ -3987,7 +3987,8 @@ class CoastalFishingAction(CustomAction):
                                 f"检测到{trigger_src}，启动第 {vitality_cleanup_cycles + 1}/{vitality_cleanup_max_cycles} 次自动理包并返海继续钓鱼……"
                             )
                             try:
-                                inland_dir = ocean_away_direction_order(segment_open_ocean(frame))[0]
+                                away_order = ocean_away_direction_order_or_none(segment_open_ocean(frame))
+                                inland_dir = away_order[0] if away_order else ("right" if ocean_side == "left" else "left")
                             except Exception:
                                 inland_dir = "right" if ocean_side == "left" else "left"
                             runtime.hold_key(inland_dir, 1.0)
