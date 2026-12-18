@@ -119,7 +119,7 @@ class BagCleanupPolicy:
     keep_rarity_min: KeepRarityMin = "gold"  # "none" | "gold" | "purple"
     stop_mode: CleanupStopMode = "all"  # "all" | "vitality_high"
     return_to_coast: bool = False
-    max_repositions: int = 24
+    max_repositions: int = 32
 
 
 def normalize_target_tab(raw: object) -> TargetBagTab:
@@ -175,11 +175,11 @@ def parse_bag_cleanup_policy(params: dict[str, object]) -> BagCleanupPolicy:
         if isinstance(raw_return, bool)
         else str(raw_return).strip().lower() in ("true", "1", "yes", "on")
     )
-    raw_max_repo = params.get("max_repositions", 24)
+    raw_max_repo = params.get("max_repositions", 32)
     try:
         max_repositions = max(1, min(50, int(str(raw_max_repo))))
     except (TypeError, ValueError):
-        max_repositions = 24
+        max_repositions = 32
     return BagCleanupPolicy(
         target_tab=normalize_target_tab(params.get("target_tab", "spare")),
         keep_undonated=keep_undonated,

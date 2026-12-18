@@ -62,6 +62,11 @@ _MAX_SCROLL_PAGES = 12
 _MAX_SLOTS_PER_RUN = 160
 _REPOSITION_WALK_S = 1.15
 _REPOSITION_MOTION_MIN_MAD = 3.0
+_ESCAPE_AFTER_FULL = 3
+_ESCAPE_MID_WALK_AFTER_STEPS = 12
+_ESCAPE_LONG_WALK_AFTER_STEPS = 20
+_ESCAPE_WALK_MID_S = 2.4
+_ESCAPE_WALK_LONG_S = 4.0
 _BACKTRACK_CHUNK_S = 0.45
 _COAST_MAP_DIRECT_WALK_S = 7.5
 _HORIZON_SCAN_STEPS = 12
@@ -239,16 +244,47 @@ def _candidate_move_directions(frame: Frame, attempt_index: int) -> tuple[str, .
     return ocean_away_direction_order(ocean, attempt_index=attempt_index)
 
 
-def _reposition_for_drop(runtime: Runtime, attempt_index: int, *, label: str) -> str | None:
+def _preferred_direction_order(preferred: str) -> tuple[str, ...]:
+    """Keep moving along `preferred` inland direction; try perpendicular directions if blocked."""
+    orders: dict[str, tuple[str, ...]] = {
+        "backward": ("backward", "left", "right", "forward"),
+        "forward": ("forward", "left", "right", "backward"),
+        "left": ("left", "forward", "backward", "right"),
+        "right": ("right", "forward", "backward", "left"),
+    }
+    return orders.get(preferred, ("backward", "left", "right", "forward"))
+
+
+def _escape_walk_seconds(escape_steps: int) -> float:
+    """Escalate stride length only after many consistent escape steps across a huge forbidden zone."""
+    if escape_steps <= _ESCAPE_MID_WALK_AFTER_STEPS:
+        return _REPOSITION_WALK_S
+    if escape_steps <= _ESCAPE_LONG_WALK_AFTER_STEPS:
+        return _ESCAPE_WALK_MID_S
+    return _ESCAPE_WALK_LONG_S
+
+
+def _reposition_for_drop(
+    runtime: Runtime,
+    attempt_index: int,
+    *,
+    label: str,
+    preferred_dir: str | None = None,
+    walk_seconds: float = _REPOSITION_WALK_S,
+) -> str | None:
     """Move a short distance to clear ground space, returning the moved direction or `None`."""
     before = runtime.capture()
     if runtime.stopped:
         return None
-    directions = _candidate_move_directions(before, attempt_index)
+    directions = (
+        _preferred_direction_order(preferred_dir)
+        if preferred_dir is not None
+        else _candidate_move_directions(before, attempt_index)
+    )
     for direction in directions:
         if runtime.stopped:
             return None
-        if not runtime.hold_key(direction, _REPOSITION_WALK_S):
+        if not runtime.hold_key(direction, walk_seconds):
             continue
         runtime.sleep(0.25)
         if runtime.stopped:
@@ -258,7 +294,13 @@ def _reposition_for_drop(runtime: Runtime, attempt_index: int, *, label: str) ->
             return None
         mad = float(np.mean(cv2.absdiff(before, after))) if before.shape == after.shape else 0.0
         if mad >= _REPOSITION_MOTION_MIN_MAD:
-            runtime.log(f"【{label}】地面空间已满，已向 {direction} 换位（画面变化 {mad:.1f}），继续理包。")
+            if walk_seconds > _REPOSITION_WALK_S + 0.05:
+                runtime.log(
+                    f"【{label}】地面空间已满，已向 {direction} 长距离换位"
+                    f"（{walk_seconds:.1f}s，画面变化 {mad:.1f}），继续寻找可丢弃地面。"
+                )
+            else:
+                runtime.log(f"【{label}】地面空间已满，已向 {direction} 换位（画面变化 {mad:.1f}），继续理包。")
             return direction
         before = after
     runtime.log(f"【{label}】尝试四个方向换位均受阻，停止继续丢弃。")
@@ -500,6 +542,9 @@ def run_bag_cleanup(
     dropped_stacks = 0
     kept_stacks = 0
     repositions = 0
+    consecutive_full = 0
+    escape_dir: str | None = None
+    escape_steps = 0
     vitality_level: VitalityLevel | None = None
     stop_reason = ""
     scroll_pages = 0
@@ -612,6 +657,9 @@ def run_bag_cleanup(
 
             if drop_status == "dropped":
                 dropped_stacks += 1
+                consecutive_full = 0
+                escape_dir = None
+                escape_steps = 0
                 runtime.log(
                     f"【{label}】已丢弃「{detail.name}」（{detail.stars}星·{detail.rarity}，累计 {dropped_stacks} 组）。"
                 )
@@ -619,6 +667,7 @@ def run_bag_cleanup(
                 continue
 
             if drop_status == "ground_full":
+                consecutive_full += 1
                 if repositions >= policy.max_repositions:
                     stop_reason = f"已达最大换位次数（{policy.max_repositions} 次）"
                     runtime.log(f"【{label}】{stop_reason}，停止理包。")
@@ -626,11 +675,26 @@ def run_bag_cleanup(
                 _close_bag(runtime)
                 if runtime.stopped:
                     break
-                moved_dir = _reposition_for_drop(runtime, repositions, label=label)
+                escape_mode = consecutive_full >= _ESCAPE_AFTER_FULL
+                if escape_mode:
+                    escape_steps += 1
+                    walk_seconds = _escape_walk_seconds(escape_steps)
+                    moved_dir = _reposition_for_drop(
+                        runtime,
+                        repositions,
+                        label=label,
+                        preferred_dir=escape_dir,
+                        walk_seconds=walk_seconds,
+                    )
+                    if moved_dir is not None:
+                        escape_dir = moved_dir
+                else:
+                    walk_seconds = _REPOSITION_WALK_S
+                    moved_dir = _reposition_for_drop(runtime, repositions, label=label)
                 if moved_dir is None:
                     stop_reason = "换位受阻，无法找到新的丢弃空地"
                     break
-                walk_steps.append((moved_dir, _REPOSITION_WALK_S))
+                walk_steps.append((moved_dir, walk_seconds))
                 repositions += 1
                 reopened = _ensure_bag_open(runtime, label=label)
                 if reopened is None or runtime.stopped:
