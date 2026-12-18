@@ -190,10 +190,14 @@ class _FakeRuntime:
         *,
         has_spare_tab: bool = True,
         ground_capacity: int = 2,
+        drop_unlock_moves: int = 0,
     ) -> None:
         self.items = [dict(item) for item in items]
         self.has_spare_tab = has_spare_tab
         self.ground_capacity = ground_capacity
+        self.drop_unlock_moves = drop_unlock_moves
+        self.moves_done = 0
+        self.moved_ok: list[tuple[str, float]] = []
         self.ground_used = 0
         self.bag_open = False
         self.active_tab = "spare" if has_spare_tab else "creatures"
@@ -262,6 +266,8 @@ class _FakeRuntime:
     def hold_key(self, direction: str, seconds: float) -> bool:
         self.moved_dirs.append(direction)
         if direction not in self.blocked_dirs:
+            self.moves_done += 1
+            self.moved_ok.append((direction, float(seconds)))
             self.scene_seed += 1
             self.ground_used = 0
             self.toast = ""
@@ -297,7 +303,7 @@ class _FakeRuntime:
 
     def _attempt_drop(self) -> bool:
         assert self.selected_idx is not None
-        if self.ground_used >= self.ground_capacity:
+        if self.moves_done < self.drop_unlock_moves or self.ground_used >= self.ground_capacity:
             self.toast = "周围没有空间堆放物品了"
             self.slider_open = False
             return True
@@ -578,3 +584,25 @@ def test_ocean_away_direction_falls_back_to_spiral_without_ocean() -> None:
     empty = np.zeros((720, 1280), dtype=np.uint8)
     assert bcv.ocean_away_direction_order(empty, attempt_index=0)[0] == "left"
     assert bcv.ocean_away_direction_order(None, attempt_index=1)[0] == "backward"
+
+
+def test_run_bag_cleanup_escapes_large_forbidden_zone_with_consistent_direction() -> None:
+    rt = _FakeRuntime(
+        items=[{"name": "鱼A", "undonated": False, "stars": 1, "rarity": "common", "count": 1}],
+        ground_capacity=1,
+        drop_unlock_moves=17,
+    )
+    policy = bcv.BagCleanupPolicy(target_tab="spare", max_repositions=32)
+
+    res = bc.run_bag_cleanup(rt, None, policy)  # type: ignore[arg-type]
+
+    assert res.succeeded is True
+    assert res.dropped_stacks == 1
+    assert res.repositions == 17
+    ok_dirs = [direction for direction, _ in rt.moved_ok]
+    # The first two local moves may follow ocean/spiral order; escape mode then locks
+    # onto one consistent direction instead of oscillating between opposite sides.
+    assert len(ok_dirs) == 17
+    assert len(set(ok_dirs[2:])) == 1
+    assert any(seconds > bc._REPOSITION_WALK_S for _, seconds in rt.moved_ok)
+    assert any("长距离换位" in line for line in rt.logs)

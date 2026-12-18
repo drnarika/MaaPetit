@@ -42,7 +42,11 @@ from maa.custom_action import CustomAction
 
 from maapetit.agent.action.auto_recovery import parse_recovery_star_code, recover_position
 from maapetit.agent.action.bag_cleanup import run_bag_cleanup
-from maapetit.agent.bag_cleanup_vision import is_backpack_vitality_exhausted_badge, parse_bag_cleanup_policy
+from maapetit.agent.bag_cleanup_vision import (
+    is_backpack_vitality_exhausted_badge,
+    ocean_away_direction_order,
+    parse_bag_cleanup_policy,
+)
 from maapetit.agent.img_types import Frame
 from maapetit.agent.claim_assist import (
     CollectionAssistVision,
@@ -1006,7 +1010,10 @@ class CoastalFishingAction(CustomAction):
                             runtime.log(
                                 f"检测到{trigger_src}，启动第 {vitality_cleanup_cycles + 1}/{vitality_cleanup_max_cycles} 次自动理包并返海继续钓鱼……"
                             )
-                            inland_dir = "right" if ocean_side == "left" else "left"
+                            try:
+                                inland_dir = ocean_away_direction_order(segment_open_ocean(frame))[0]
+                            except Exception:
+                                inland_dir = "right" if ocean_side == "left" else "left"
                             runtime.hold_key(inland_dir, 1.0)
                             runtime.sleep(0.25)
                             cleanup_res = run_bag_cleanup(
