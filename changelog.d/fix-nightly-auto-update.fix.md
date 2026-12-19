@@ -1,0 +1,1 @@
+- 修复自定义 nightly 构建被误判为调试版本导致自动更新被彻底禁用的问题：`nightly` 预发布现在与 `beta`/`rc` 一样视为可更新版本，nightly 当前版本在 stable 频道也会继续跟踪新的 nightly 预发布；开启 macOS 空闲时自动通过 `install_mac_update` 下载校验并整体替换更新，`install_mac_update` 改为读取 `interface.json` 的 `github` 仓库以支持个人 fork nightly，并在设置页显示 GitHub 更新源的频道切换。

@@ -5,7 +5,8 @@ vi.mock('@/stores/appStore', () => ({ useAppStore: { getState: () => state } }))
 vi.mock('@/services/configService', () => ({ backupConfigBeforeUpdate: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 import { matchGitHubAsset, extractChangelogForVersion, resolveUpdateCompletion, peekUpdateCompleteInfo,
-  saveUpdateCompleteInfo, clearUpdateCompleteInfo, consumeUpdateCompleteInfo, getLastSeenAppVersion, setLastSeenAppVersion } from '../src/services/updateService';
+  saveUpdateCompleteInfo, clearUpdateCompleteInfo, consumeUpdateCompleteInfo, getLastSeenAppVersion, setLastSeenAppVersion,
+  isDebugVersion, isNightlyVersion } from '../src/services/updateService';
 const info = { previousVersion: '0.2.1', newVersion: '0.2.2', releaseNote: '', timestamp: 1 };
 beforeEach(() => {
   const values = new Map<string, string>();
@@ -14,6 +15,18 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 describe('runtime package selection', () => {
+  it('treats nightly prereleases as updateable builds', () => {
+    expect(isDebugVersion('0.3.0-nightly.20261218.1')).toBe(false);
+    expect(isDebugVersion('v0.3.0-nightly.20261218.1')).toBe(false);
+    expect(isDebugVersion('0.3.0-beta.1')).toBe(false);
+    expect(isDebugVersion('0.3.0-rc.1')).toBe(false);
+    expect(isDebugVersion('0.3.0-ci.123')).toBe(true);
+    expect(isDebugVersion('DEBUG_VERSION')).toBe(true);
+    expect(isNightlyVersion('0.3.0-nightly.20261218.1')).toBe(true);
+    expect(isNightlyVersion('v0.3.0-nightly.20261218.1')).toBe(true);
+    expect(isNightlyVersion('0.3.0-beta.1')).toBe(false);
+  });
+
   it.each([0, 100])('prefers the runtime archive even when setup comes first and size=%s', async size => {
     const asset = (name: string, bytes = size) => ({ name, size: bytes, browser_download_url: 'https://example.invalid/' + name });
     const assets = [asset('MaaPetit-v0.2.2-win-x86_64-setup.exe', size * 2), asset('MaaPetit-v0.2.2-source.zip'),

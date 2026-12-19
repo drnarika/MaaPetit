@@ -59,6 +59,21 @@ fn newer(current: &str, requested: &str) -> Result<semver::Version, String> {
     Ok(next)
 }
 
+fn parse_repository(url: &str) -> Option<String> {
+    let trimmed = url
+        .trim()
+        .trim_end_matches('/')
+        .trim_end_matches(".git");
+    let rest = trimmed
+        .strip_prefix("https://github.com/")
+        .or_else(|| trimmed.strip_prefix("http://github.com/"))?;
+    let (owner, repo) = rest.split_once('/')?;
+    if owner.is_empty() || repo.is_empty() || repo.contains('/') {
+        return None;
+    }
+    Some(format!("{owner}/{repo}"))
+}
+
 async fn prepare(
     requested: &str,
     config: &AppConfigState,
@@ -83,8 +98,11 @@ async fn prepare(
         .map_err(|e| e.to_string())?;
     let current: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     let version = newer(current["version"].as_str().unwrap_or_default(), requested)?;
-    let url =
-        format!("https://api.github.com/repos/architect9331/MaaPetit/releases/tags/v{version}");
+    let repository = current["github"]
+        .as_str()
+        .and_then(parse_repository)
+        .unwrap_or_else(|| "architect9331/MaaPetit".to_string());
+    let url = format!("https://api.github.com/repos/{repository}/releases/tags/v{version}");
     let proxy = config.snapshot().value["settings"]["proxy"]["url"]
         .as_str()
         .filter(|v| !v.is_empty())
@@ -118,7 +136,7 @@ async fn prepare(
             .json()
             .await
             .map_err(|_| "Invalid release response")?;
-        let (url, digest, size) = official_asset(&release, &version)?;
+        let (url, digest, size) = official_asset(&release, &version, &repository)?;
         let result = maapetit_update::download_file(
             move |p| {
                 let _ = sink.send(p.progress.min(99.0));
@@ -187,10 +205,11 @@ fn only_newer_releases() {
 fn official_asset(
     release: &maapetit_update::GitHubRelease,
     version: &semver::Version,
+    repository: &str,
 ) -> Result<(String, String, u64), String> {
     let name = format!("MaaPetit-v{version}-macos-aarch64.dmg");
     let tag = format!("v{version}");
-    let url = format!("https://github.com/architect9331/MaaPetit/releases/download/{tag}/{name}");
+    let url = format!("https://github.com/{repository}/releases/download/{tag}/{name}");
     if release.draft || release.tag_name != tag {
         return Err("Invalid release tag".to_string());
     }
@@ -210,22 +229,39 @@ fn official_asset(
 }
 
 #[test]
+fn parses_github_repository_from_interface_url() {
+    assert_eq!(
+        parse_repository("https://github.com/drnarika/MaaPetit").as_deref(),
+        Some("drnarika/MaaPetit")
+    );
+    assert_eq!(
+        parse_repository("https://github.com/architect9331/MaaPetit/").as_deref(),
+        Some("architect9331/MaaPetit")
+    );
+    for bad in ["", "https://gitlab.com/a/b", "https://github.com/only", "https://github.com/a/b/c"] {
+        assert!(parse_repository(bad).is_none());
+    }
+}
+
+#[test]
 fn rejects_draft_wrong_tag_or_untrusted_download() {
     let version = semver::Version::new(1, 2, 3);
+    let repo = "drnarika/MaaPetit";
     let mut release: maapetit_update::GitHubRelease = serde_json::from_value(serde_json::json!({
         "name":"test","tag_name":"v1.2.3","prerelease":false,"draft":true,
         "assets":[{"name":"MaaPetit-v1.2.3-macos-aarch64.dmg","size":5,
-        "browser_download_url":"https://github.com/architect9331/MaaPetit/releases/download/v1.2.3/MaaPetit-v1.2.3-macos-aarch64.dmg",
+        "browser_download_url":"https://github.com/drnarika/MaaPetit/releases/download/v1.2.3/MaaPetit-v1.2.3-macos-aarch64.dmg",
         "digest":format!("sha256:{}", "a".repeat(64))}]
     })).unwrap();
-    assert!(official_asset(&release, &version).is_err());
+    assert!(official_asset(&release, &version, repo).is_err());
     release.draft = false;
-    assert!(official_asset(&release, &version).is_ok());
+    assert!(official_asset(&release, &version, repo).is_ok());
+    assert!(official_asset(&release, &version, "architect9331/MaaPetit").is_err());
     release.tag_name = "v1.2.2".into();
-    assert!(official_asset(&release, &version).is_err());
+    assert!(official_asset(&release, &version, repo).is_err());
     release.tag_name = "v1.2.3".into();
     release.assets[0].browser_download_url = "https://example.com/update.dmg".into();
-    assert!(official_asset(&release, &version).is_err());
+    assert!(official_asset(&release, &version, repo).is_err());
 }
 
 #[test]

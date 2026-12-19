@@ -675,7 +675,7 @@ export function UpdateSection() {
             <span>{t('mirrorChyan.debugModeNotice')}</span>
           </div>
         ) : (
-          hasMirrorChyan && (
+          (hasMirrorChyan || Boolean(projectInterface?.github)) && (
             <div className="mp-set-row">
               <div className="mp-set-row-left">
                 <div className="mp-set-row-label">
