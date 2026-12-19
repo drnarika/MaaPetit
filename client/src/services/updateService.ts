@@ -376,7 +376,7 @@ export async function checkUpdate(options: CheckUpdateOptions): Promise<UpdateIn
  * 判断是否为非正式版本（不进行自动更新）
  * 非正式版本定义：
  * - 版本号为 "DEBUG_VERSION"
- * - 版本号包含预发布标签，且不是 beta 或 rc（如 v2.0.2-ci.123、v1.0.0-alpha.1）
+ * - 版本号包含预发布标签，且不是 beta / rc / nightly（如 v2.0.2-ci.123、v1.0.0-alpha.1）
  */
 export function isDebugVersion(version: string | undefined): boolean {
   if (!version) return false;
@@ -388,7 +388,7 @@ export function isDebugVersion(version: string | undefined): boolean {
   const parsed = semver.parse(normalized);
   if (parsed) {
     if (parsed.prerelease.length > 0) {
-      const UPDATEABLE_TAGS = ['beta', 'rc'];
+      const UPDATEABLE_TAGS = ['beta', 'rc', 'nightly'];
       const isUpdateable = parsed.prerelease.some(
         (tag) => typeof tag === 'string' && UPDATEABLE_TAGS.includes(tag),
       );
@@ -398,6 +398,17 @@ export function isDebugVersion(version: string | undefined): boolean {
   }
 
   return false;
+}
+
+/** 判断版本是否为自定义 nightly 预发布（如 0.3.0-nightly.20261218.1）。 */
+export function isNightlyVersion(version: string | undefined): boolean {
+  if (!version) return false;
+  const parsed = semver.parse(version.replace(/^v/i, ''));
+  return Boolean(
+    parsed
+    && parsed.prerelease.length > 0
+    && parsed.prerelease.some((tag) => typeof tag === 'string' && tag === 'nightly'),
+  );
 }
 
 /**
@@ -919,14 +930,24 @@ async function checkGitHubUpdate(
     }
     releases = [fallbackRelease];
   }
+  const currentIsNightly = isNightlyVersion(currentVersion);
   const candidates = releases
-    .filter(
-      (release) => !release.draft && semver.valid(release.tag_name.replace(/^v/i, ''))
-        && !isDebugVersion(release.tag_name)
-        && (targetVersion
-          ? compareVersions(release.tag_name, targetVersion) === 0
-          : channel !== 'stable' || !semver.prerelease(release.tag_name.replace(/^v/i, ''))),
-    )
+    .filter((release) => {
+      const releaseVersion = release.tag_name.replace(/^v/i, '');
+      if (
+        release.draft
+        || !semver.valid(releaseVersion)
+        || isDebugVersion(release.tag_name)
+      ) {
+        return false;
+      }
+      if (targetVersion) return compareVersions(release.tag_name, targetVersion) === 0;
+      const prerelease = semver.prerelease(releaseVersion);
+      if (!prerelease) return true;
+      if (channel !== 'stable') return true;
+      // 自定义 nightly 版本在稳定频道也继续跟踪新的 nightly 预发布。
+      return currentIsNightly && prerelease.some((tag) => tag === 'nightly');
+    })
     .sort((a, b) => compareVersions(b.tag_name, a.tag_name));
 
   for (const release of candidates) {

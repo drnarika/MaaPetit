@@ -31,12 +31,18 @@ const fixture = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: fixture.invoke }));
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: fixture.invoke,
+  Channel: class {
+    onmessage: ((value: number) => void) | null = null;
+  },
+}));
 vi.mock('@/stores/appStore', () => ({
   useAppStore: Object.assign(
     (select?: (state: any) => unknown) => select ? select(fixture.state) : fixture.state,
     { getState: () => fixture.state },
   ),
+  flushSaveConfigAsync: vi.fn(async () => {}),
 }));
 vi.mock('@/utils/paths', () => ({
   isTauri: () => fixture.desktop,
@@ -710,6 +716,67 @@ describe('persistent installation recovery state', () => {
       }
       expect(Object.keys(locale.silentUpdate).filter(key => requiredKeys.includes(key))).toEqual(requiredKeys);
     }
+  });
+
+  it('auto-installs macOS updates through install_mac_update when idle', async () => {
+    vi.stubEnv('DEV', false);
+    Object.assign(fixture.state, {
+      backendOS: 'macos',
+      downloadStatus: 'idle',
+      installStatus: 'idle',
+      installError: null,
+      updateInfo: null,
+      instances: [],
+      projectInterface: {
+        name: 'MaaPetit',
+        version: '0.3.0-nightly.20261218.1',
+        github: 'https://github.com/drnarika/MaaPetit',
+      },
+      mirrorChyanSettings: { autoUpdate: true, channel: 'stable' },
+    });
+    fixture.platformCanInstall = false;
+    const result = {
+      hasUpdate: true,
+      versionName: 'v0.3.0-nightly.20261218.2',
+      releaseNote: 'notes',
+      downloadUrl: 'https://example.invalid/MaaPetit-v0.3.0-nightly.20261218.2-macos-aarch64.dmg',
+    };
+    fixture.check.mockResolvedValue(result);
+
+    await checkForSilentUpdate(true);
+
+    await vi.waitFor(() => {
+      expect(fixture.invoke).toHaveBeenCalledWith(
+        'install_mac_update',
+        expect.objectContaining({ version: 'v0.3.0-nightly.20261218.2' }),
+      );
+    });
+    expect(fixture.state.updateInfo).toEqual(result);
+  });
+
+  it('waits to auto-install a macOS update while a task is running', async () => {
+    vi.stubEnv('DEV', false);
+    Object.assign(fixture.state, {
+      backendOS: 'macos',
+      downloadStatus: 'idle',
+      installStatus: 'idle',
+      updateInfo: null,
+      instances: [{ isRunning: true }],
+      projectInterface: {
+        name: 'MaaPetit',
+        version: '0.3.0-nightly.20261218.1',
+        github: 'https://github.com/drnarika/MaaPetit',
+      },
+      mirrorChyanSettings: { autoUpdate: true, channel: 'stable' },
+    });
+    fixture.platformCanInstall = false;
+    fixture.check.mockResolvedValue({ hasUpdate: true, versionName: 'v0.3.0-nightly.20261218.2', downloadUrl: 'x' });
+
+    await checkForSilentUpdate(true);
+    await Promise.resolve();
+
+    expect(fixture.invoke).not.toHaveBeenCalled();
+    expect(fixture.state.updateInfo?.hasUpdate).toBe(true);
   });
 
   it('always checks and downloads regardless of legacy autoUpdate=false config', async () => {

@@ -31,6 +31,7 @@ import {
 } from './updateService';
 
 let applying = false;
+let applyingMac = false;
 let lastBackgroundCheck = Number.NEGATIVE_INFINITY;
 let downloadId = 0;
 let autoTaskLaunchPending = false;
@@ -231,6 +232,7 @@ export async function checkForSilentUpdate(force = false): Promise<void> {
   lastBackgroundCheck = Date.now();
   clearMacInstallFailure();
   state.setUpdateCheckLoading(true);
+  let autoMacInstall = false;
   try {
     const result = await checkAndPrepareDownload({
       resourceId: project.mirrorchyan_rid || '',
@@ -252,15 +254,21 @@ export async function checkForSilentUpdate(force = false): Promise<void> {
     }
     current.setUpdateInfo(result);
     if (!platformHasInstallableUpdate()) {
-      // Linux / macOS：仅检查并展示上游版本信息，不自动触发后台下载或弹窗安装
-      // （见 updateService.platformHasInstallableUpdate）。
-      loggers.app.info('当前平台仅检查版本不自动安装，已记录上游版本信息');
+      // Linux：仅检查并展示上游版本信息；macOS 使用独立的 DMG 整体替换安装链。
+      if (result.hasUpdate && detectPlatform(current.backendOS || undefined) === 'macos') {
+        autoMacInstall = true;
+      } else {
+        loggers.app.info('当前平台仅检查版本不自动安装，已记录上游版本信息');
+      }
     } else if (result.hasUpdate && result.downloadUrl) {
       await startUpdateDownload(result);
     }
   } catch { /* background failures are visible in settings, never as an unsolicited popup */ }
   finally {
     state.setUpdateCheckLoading(false);
+  }
+  if (autoMacInstall) {
+    void tryAutoInstallUpdate();
   }
 }
 
@@ -271,7 +279,68 @@ export function checkForUpdateNow(): Promise<void> {
 
 /** Automatically installs and restarts once a downloaded package is ready and no task is active. */
 export function tryAutoInstallUpdate(): Promise<boolean> {
+  if (isTauri() && detectPlatform(useAppStore.getState().backendOS || undefined) === 'macos') {
+    return applyMacUpdateAndRestart({ automatic: true });
+  }
   return applyUpdateAndRestart({ automatic: true });
+}
+
+/**
+ * macOS in-app update: downloads/verifies the DMG and swaps the whole app via
+ * `install_mac_update` (the Rust side exits and the swap script relaunches it).
+ */
+async function applyMacUpdateAndRestart(
+  options: { automatic?: boolean } = {},
+): Promise<boolean> {
+  const automatic = Boolean(options.automatic);
+  const state = useAppStore.getState();
+  if (
+    applyingMac
+    || !isTauri()
+    || !state.updateInfo?.hasUpdate
+    || state.installStatus === 'installing'
+    || state.updateCheckLoading
+  ) {
+    return false;
+  }
+  applyingMac = true;
+  let suspendedAssist = false;
+  try {
+    const blockers = updateBlockers();
+    if (
+      blockers.autoTaskLaunchPending
+      || blockers.runningTasks
+      || blockers.dailyWindow
+    ) {
+      if (!automatic) {
+        toast.warning(i18n.t('silentUpdate.busy'));
+      }
+      return false;
+    }
+    if (blockers.assist || explorationEnabled()) {
+      try {
+        suspendedAssist = await suspendExplorationForUpdate();
+      } catch (error) {
+        loggers.app.warn('更新前暂停常驻辅助失败:', error);
+        return false;
+      }
+      if (isAppBusyForUpdate()) {
+        if (suspendedAssist) resumeExplorationAfterUpdate();
+        if (!automatic) {
+          toast.warning(i18n.t('silentUpdate.busy'));
+        }
+        return false;
+      }
+    }
+    await installMacUpdate();
+    return useAppStore.getState().installStatus !== 'failed';
+  } finally {
+    applyingMac = false;
+    const after = useAppStore.getState();
+    if (after.installStatus !== 'installing' && suspendedAssist) {
+      resumeExplorationAfterUpdate();
+    }
+  }
 }
 
 export async function applyUpdateAndRestart(
