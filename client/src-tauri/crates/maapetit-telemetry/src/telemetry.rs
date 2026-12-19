@@ -487,12 +487,12 @@ fn is_debug_version(version: &str) -> bool {
         if parsed.pre.is_empty() {
             return false;
         }
-        // 仅 beta / rc 属于对外预发布，其余（ci.123、alpha.1 等）按调试版处理
+        // 仅 beta / rc / nightly 属于对外预发布，其余（ci.123、alpha.1 等）按调试版处理
         return !parsed
             .pre
             .as_str()
             .split('.')
-            .any(|tag| tag == "beta" || tag == "rc");
+            .any(|tag| tag == "beta" || tag == "rc" || tag == "nightly");
     }
 
     // 与前端一致：无法解析的版本不额外限制，也不以 1.0.0 为最低版本。

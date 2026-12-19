@@ -444,7 +444,7 @@ export function Toolbar({
       aria-label={queueLoopTitle}
     >
       <Repeat className="w-3.5 h-3.5 shrink-0" />
-      {loopBadge && <span className="tabular-nums text-[11px]">{loopBadge}</span>}
+      {loopBadge && <span className="tabular-nums text-xs">{loopBadge}</span>}
     </button>
   ) : null;
 
