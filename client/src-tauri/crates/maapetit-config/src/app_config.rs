@@ -415,11 +415,43 @@ impl AppConfigState {
         &self.data
     }
 
-    /// Return editable values only to the local desktop. Never publish this copy.
-    pub fn desktop_config(&self) -> Result<Value, String> {
+    /// Reject stale authenticated form values after another client changes or clears the proxy.
+    pub fn desktop_update_proxy(
+        &self,
+        supplied: Option<String>,
+        official_asset: bool,
+    ) -> Result<Option<String>, String> {
+        let saved = self.update_proxy()?;
+        let supplied = supplied
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        // Some download routes (e.g. MirrorChyan CDN) intentionally omit the
+        // proxy. Resolve first so an unavailable key cannot look like this opt-out.
+        if supplied.is_some() && supplied != saved {
+            return Err("代理配置已更改，请保存并重新加载后再试".into());
+        }
+        Ok(if official_asset { saved } else { supplied })
+    }
+
+    /// A locked proxy must stop the update before direct or system fallback.
+    pub fn update_proxy(&self) -> Result<Option<String>, String> {
+        self.ensure_available()?;
+        super::config_secrets::proxy::resolve(
+            self.project_name.as_deref().unwrap_or_default(),
+            &self.snapshot().value,
+        )
+    }
+
+    fn ensure_available(&self) -> Result<(), String> {
         if self.blocked {
             return Err(INVALID.into());
         }
+        Ok(())
+    }
+
+    /// Return editable values only to the local desktop. Never publish this copy.
+    pub fn desktop_config(&self) -> Result<Value, String> {
+        self.ensure_available()?;
         let snapshot = self.snapshot();
         let opened = open_lenient(
             self.project_name.as_deref().unwrap_or_default(),
@@ -466,6 +498,7 @@ impl AppConfigState {
                         match parse_json(&content) {
                             Ok(mut config) if is_valid_mxu_config(&config) => {
                                 let original = config.clone();
+                                crate::renamed_tasks::migrate(&mut config);
                                 if let Err(error) = self.seal_loaded(&mut config) {
                                     log::error!("Configuration unavailable: {error}");
                                     self.blocked = true;
@@ -476,7 +509,7 @@ impl AppConfigState {
                                         .map_err(|e| e.to_string())
                                         .and_then(|text| atomic_write_config(&config_path, &text))
                                     {
-                                        log::error!("Cannot persist credential migration: {error}");
+                                        log::error!("Cannot persist configuration migration: {error}");
                                         self.blocked = true;
                                     }
                                 }
@@ -575,6 +608,7 @@ impl AppConfigState {
                 }
             };
 
+            crate::renamed_tasks::migrate(&mut parsed);
             if let Err(error) = self.seal_loaded(&mut parsed) {
                 log::error!("Backup credentials unavailable: {error}");
                 self.blocked = true;
@@ -808,10 +842,11 @@ impl AppConfigState {
         if found.path.canonicalize()? != expected || !found.path.is_file() {
             return Err(PermissionDenied.into());
         }
-        let config: Value = parse_json_bytes(&read(expected)?)?;
+        let mut config: Value = parse_json_bytes(&read(expected)?)?;
         if !is_valid_mxu_config(&config) {
             return Err(InvalidData.into());
         }
+        crate::renamed_tasks::migrate(&mut config);
         Ok(config)
     }
 
@@ -1346,6 +1381,115 @@ mod transaction_tests {
         assert!(blocked.backup_names().len() > backups);
         assert!(!blocked.snapshot().value.to_string().contains("enc:v2:"));
         drop(blocked);
+    }
+
+    #[test]
+    fn proxy_routes_preserve_opt_out_and_reject_stale_or_locked_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let state = AppConfigState::acquire(root, root).unwrap();
+        assert_eq!(state.update_proxy().unwrap(), None);
+
+        let mut plain_config = default_config();
+        plain_config["settings"]["proxy"] = serde_json::json!({"url": serde_json::Value::Null});
+        state.commit(0, plain_config).unwrap();
+        assert_eq!(state.update_proxy().unwrap(), None);
+
+        let mut blank_config = default_config();
+        blank_config["settings"]["proxy"] = serde_json::json!({"url": "   "});
+        state.commit(1, blank_config).unwrap();
+        assert_eq!(state.update_proxy().unwrap(), None);
+
+        let mut unauth_config = default_config();
+        let plain_url = "http://localhost:8080";
+        unauth_config["settings"]["proxy"] = serde_json::json!({"url": plain_url});
+        state.commit(2, unauth_config).unwrap();
+        assert_eq!(state.update_proxy().unwrap().as_deref(), Some(plain_url));
+        assert_eq!(state.desktop_update_proxy(None, false).unwrap(), None);
+        assert_eq!(
+            state.desktop_update_proxy(None, true).unwrap().as_deref(),
+            Some(plain_url)
+        );
+
+        let mut config = default_config();
+        let url = "http://user:dummy@localhost:8080";
+        config["settings"]["proxy"] = serde_json::json!({"url": format!("  {url}  ")});
+        state.commit(3, config).unwrap();
+        assert_eq!(state.update_proxy().unwrap().as_deref(), Some(url));
+        assert_eq!(state.desktop_update_proxy(None, false).unwrap(), None);
+        assert_eq!(
+            state
+                .desktop_update_proxy(Some(format!(" {url} ")), false)
+                .unwrap()
+                .as_deref(),
+            Some(url)
+        );
+        assert!(state
+            .desktop_update_proxy(Some("http://elsewhere:80".into()), false)
+            .is_err());
+        assert_eq!(
+            state.desktop_update_proxy(None, true).unwrap().as_deref(),
+            Some(url)
+        );
+        let updated_url = "http://user:dummy@another:9000";
+        let mut edit = state.desktop_config().unwrap()["config"].take();
+        edit["settings"]["proxy"]["url"] = updated_url.into();
+        state.save_desktop(4, edit, false).unwrap();
+        assert_eq!(state.update_proxy().unwrap().as_deref(), Some(updated_url));
+        let mut stored = (*state.snapshot().value).clone();
+        assert!(!stored.to_string().contains("dummy"));
+        assert!(!state.web_config().to_string().contains("enc:v2:"));
+        state.commit(5, default_config()).unwrap();
+        assert!(state
+            .desktop_update_proxy(Some(updated_url.into()), false)
+            .is_err());
+        drop(state);
+
+        stored["settings"]["proxy"]["url"] = serde_json::json!("enc:v2:damaged");
+        let path = root.join("config").join(make_config_filename(None));
+        stored["settings"]["externalNotification"] = serde_json::json!({"configs":[
+            {"type":"qqBot","id":"qq","appSecret":"enc:v2:unavailable"}
+        ]});
+        let mut legacy = stored.clone();
+        legacy["settings"]["proxy"]["url"] = url.into();
+        write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let mixed = AppConfigState::acquire(root, root).unwrap();
+        assert!(mixed.update_proxy().is_err());
+        drop(mixed);
+        write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+        let locked = AppConfigState::acquire(root, root).unwrap();
+        assert!(locked.update_proxy().is_err());
+        assert!(locked.desktop_update_proxy(None, false).is_err());
+        assert!(locked.desktop_update_proxy(None, true).is_err());
+        assert!(locked
+            .desktop_update_proxy(Some(url.into()), false)
+            .is_err());
+        let mut locked_edit = locked.desktop_config().unwrap()["config"].take();
+        locked_edit["settings"]["proxy"]["url"] = "http://user:other@another:9000".into();
+        assert!(matches!(
+            locked.save_desktop(0, locked_edit, true),
+            Err(CommitError::Invalid(_))
+        ));
+        drop(locked);
+
+        write(
+            &path,
+            serde_json::to_vec(&serde_json::json!({
+                "version": "1.0",
+                "settings": {
+                    "externalNotification": {
+                        "configs": [{"type": "customWebhook", "id": "bad", "url": "enc:v1:!!!"}]
+                    }
+                },
+                "instances": []
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let blocked = AppConfigState::acquire(root, root).unwrap();
+        assert!(blocked.blocked);
+        assert!(blocked.update_proxy().is_err());
+        assert!(blocked.desktop_update_proxy(None, false).is_err());
     }
 
     #[test]

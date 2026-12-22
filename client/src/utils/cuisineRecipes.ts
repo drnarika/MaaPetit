@@ -411,12 +411,6 @@ export function isZeroRareRecipe(recipe: CuisineRecipe): boolean {
   return recipe.ingredients.every((slot) => slot.quality === 'normal');
 }
 
-/** 格式化材料价显示（保留最多 1 位小数，整数省略 .0） */
-export function formatMaterialCost(cost: number): string {
-  const rounded = Math.round(cost * 10) / 10;
-  return Number.isInteger(rounded) ? `${rounded}` : rounded.toFixed(1);
-}
-
 /** 判断某食材标签是否允许放入指定厨具（榨汁机不收鱼类、肉和贝类以外的海鲜；「任意海鲜」不保证是贝类，也不算） */
 export function isIngredientAllowedForAppliance(
   id: IngredientId,

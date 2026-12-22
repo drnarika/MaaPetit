@@ -8,15 +8,18 @@
 2. Expand the task options to set the ingredient quality, batch size, and round limit.
    - **Ingredient Quality Range**: `White Only (Normal)`, `Blue & Below (Default)`, `Purple & Below`, or `Gold & Below`
    - **Auto-Max Batch Quantity per Round (5x)** is on by default. Turn it off to use the quantity shown in the game at the start of each round.
-   - **Max Cooking Rounds**: `Unlimited (stop when out of mats or quality exceeds limit)` (default), `5`, `10`, `20`, `50`, or `Custom`. Choose `Custom` to enter 1–999 rounds. Each batch counts as one round, regardless of portion count.
-3. Inside *Petit Planet*, interact with a stove to open the cooking screen and click the recipe you want to make.
+   - **Dishes**: `Selected dish (default)` cooks the dish selected on the cooking screen; `Recipe list` finds the dishes of a list in the recipe list and cooks them in turn, see [Cooking from a Recipe List](#cooking-from-a-recipe-list).
+   - **Cooking Limit** (shown with Selected dish): `Unlimited (stop when out of mats or quality exceeds limit)` (default), `5`, `10`, `20`, `50`, `Custom`, or `By portions`. Choose `Custom` to enter 1–999 rounds; each batch counts as one round, regardless of portion count. Choose `By portions` to enter how many portions to cook in all (1–999): each round makes up to 5 and the last is set to what is left. Auto-max then has no effect.
+   - **Stop when today's proficiency is full** is off by default. When on, a dish that shows its proficiency is full for the day is not cooked further, and a recipe list moves on to the next dish.
+3. Inside *Petit Planet*, interact with a stove to open the cooking screen and click the recipe you want to make. With a recipe list you do not have to select one.
 4. Check **Auto-Cooking** in MaaPetit and click **Start Tasks** (default hotkey `F10`).
 
 ## Continuous Cooking Flow
 
 - **Batch size** — With auto-max enabled, MaaPetit tries to cook as many portions as the available ingredients allow, up to 5 per round. It drags the slider to the right and uses `+` if dragging is unavailable or falls short. After adjusting the quantity, it checks the ingredient slots again before cooking.
 - **Auto-save Miracle Feast Screenshots**: Off by default. The task looks for the tilted fork beside the Chinese or English result title. It also recognizes the English title if the fork is obscured. When it detects a Miracle Feast, the task waits 1.5 seconds and saves one PNG at the original game resolution. If the original size is unavailable, it takes a regular screenshot after the same pause. In 16:10 fullscreen mode, screenshots exclude any black bars above and below the game. UID masking is on by default. Leave the folder blank to use `config/cooking_screenshots/miracle_feast/`.
-- **Fast cutscene & settlement skipping**: After each round starts, the agent skips the cooking animation, clears the dish and mastery summary screen, closes the *Item Obtained* popup, and returns to the recipe screen for the next round.
+- **Fast cutscene & settlement skipping**: After each round starts, the agent skips the cooking animation, clears the dish and mastery summary screen, closes the *Item Obtained* popup, and returns to the recipe screen for the next round. When the skip button is never recognised during the cutscene, it presses Esc once and says so in the log.
+- **Counting and stopping**: a round counts once the cooking screen is back, without needing to see the reward page. When the backpack-full toast appears, the task stops without counting that round.
 
 ## Ingredient Quality Range & Confirmation Handling
 
@@ -31,7 +34,7 @@ Game stoves automatically fill ingredient slots with higher-rarity items once lo
 > With **Purple & Below**, the game may fill a shortfall in a multi-portion batch with gold ingredients. MaaPetit automatically accepts the same confirmation for both qualities. To reduce this risk, turn off **Auto-Max Batch Quantity per Round (5x)** and select **1 portion** in the game before starting.
 
 > [!TIP]
-> Looking for dishes that restore plenty of Strength for AFK fishing without using rare ingredients? Open **Cooking Recipe Workbench -> Pantry Matcher**, pick the **Fishing Loop** preset, and keep **Ingredient Quality** set to `Normal Only (No Purple/Gold)`.
+> Looking for dishes that restore plenty of Strength for AFK fishing without using rare ingredients? Open the **Recipes** tab of the Cooking Recipe Workbench, turn on **In stock** and sort by Strength.
 
 ## Shop Bulk Buy Ingredients
 
@@ -82,22 +85,20 @@ Dishes are named from the pictures on the cards, without selecting each one. In 
 
 The task only views and selects recipes. It never cooks or explores. Cards locked by cooking level are not clicked. Dishes it did not read in a tab are recorded as locked only when the task read the tab from the top to the bottom of the list and the tab's collection count matches the dishes it read (the count leaves out dishes still to master, so it is not enough without reaching the bottom). The Secret tab shows no count, but it lists only the secret recipes you have learned. So once the task reads it to the end with every name read, the secret dishes it did not see are recorded as locked. When a card's proficiency is unclear, the recorded tier is kept. Cards it could not name are written to the log. If you stop the task, the recipe list closes, or the list does not scroll before reaching its top or bottom, the task stops and nothing is written.
 
-## Auto-Cooking (Refactored)
+## Cooking from a Recipe List
 
-**Auto-Cooking (Refactored)** in the **Experimental Tasks** group is Auto-Cooking rewritten on the new layered agent framework. It sits beside the original **Auto-Cooking**, and neither affects the other.
+With **Dishes** set to **Recipe list**, the task finds the dishes of the list in the recipe list and cooks them in turn. Open the cooking screen in the game first and leave it on the recipe list.
 
-- **Selected dish** (default): like Auto-Cooking, each round sets the batch size, skips the cutscene and result pages, and checks the ingredient slots on two frames before cooking, stopping when a slot is above the selected quality range. By default it cooks until the ingredients run out; **Portions** below can limit it.
-- **Portions** (shown with Selected dish): how many portions to cook in all; the default 0 cooks until the ingredients run out. With a count, the rounds are worked out as for the recipe list: each round makes up to 5, set on the quantity bar before cooking, and the last round is set to what is left; below the Proficient tier each round makes 1; when the count on the bar cannot be read, the task stops. **Auto-Max Batch Quantity per Round** then has no effect.
-- **Recipe list**: in **Recipe list**, open the dropdown to add dishes (typing a name filters it, if you like), enter the portions to the right of each dish, and use the arrows to change the order. A dish with 0 portions cooks until the ingredients run out. The task works out the rounds: each round makes up to 5, set on the quantity bar left of Start Cooking, and the last round is set to what is left, so 12 portions cook as 5, 5 and 2. The task finds these dishes in the recipe list and cooks them in turn (Free cooking dishes are cooked in Free cooking, see below). Dishes not learned yet or short of ingredients are skipped, and at the end the log lists how many portions each dish got and why it stopped. Each dish can also choose ingredients for its slots, as described below. With an empty list, the selected dish is cooked. When the list has entries but none of them is a dish the task knows, it cooks nothing and says so in the log instead of cooking the selected dish.
-- **Default star levels** (shown with Recipe list): 1★ only, 2★ & below, or Any stars (default): which star levels the ingredients the list chooses use by default. An ingredient set under **Keep per ingredient** follows its own settings.
-- **Keep per ingredient** (shown with Recipe list): for one ingredient, how many of each star level to keep. It overrides Default star levels. 0 lets a level be used up; `inf` or `-1` shows ∞ and keeps all of it, so that level is never used. Only slots whose ingredient the list chooses keep it.
-- **Stop when today's proficiency is full**: when on, a dish that shows its proficiency is full for the day is not cooked further, and a recipe list moves on to the next dish.
+- **Recipe list**: open the dropdown to add dishes (typing a name filters it, if you like), enter the portions to the right of each dish, and use the arrows to change the order. A dish with 0 portions cooks until the ingredients run out. The task works out the rounds: each round makes up to 5, set on the quantity bar left of Start Cooking, and the last round is set to what is left, so 12 portions cook as 5, 5 and 2. The task finds these dishes in the recipe list and cooks them in turn (Free cooking dishes are cooked in Free cooking, see below). Dishes not learned yet or short of ingredients are skipped, and at the end the log lists how many portions each dish got and why it stopped. Each dish can also choose ingredients for its slots, as described below. With an empty list, the selected dish is cooked. When the list has entries but none of them is a dish the task knows, it cooks nothing and says so in the log instead of cooking the selected dish.
+- **Default star levels**: 1★ only, 2★ & below, or Any stars (default): which star levels the ingredients the list chooses use by default. An ingredient set under **Keep per ingredient** follows its own settings.
+- **Keep per ingredient**: for one ingredient, how many of each star level to keep. It overrides Default star levels. 0 lets a level be used up; `inf` or `-1` shows ∞ and keeps all of it, so that level is never used. Only slots whose ingredient the list chooses keep it.
 
-Rounds and stops work as in the original Auto-Cooking: a round counts once the cooking screen is back, without needing to see the reward page, and when the backpack-full toast appears, it stops without counting that round. These things differ:
+### Checks and Portions
 
-- When the skip button is never recognised during the cutscene, it presses Esc once and says so in the log instead of waiting for the timeout.
+These rules apply to the selected dish and to the dishes of a list alike:
+
 - Before clicking Start Cooking, the button, the slot quality, the chosen ingredients and **Stop when today's proficiency is full** are all checked on the last frame. When the window lost focus or another input was sent after that check, it does not click the old position: it checks again first. When a frame cannot tell what a slot with a chosen ingredient holds, it looks at two more; when the slot holds another ingredient, or three frames cannot tell, it stops and saves a failure record (the whole frame, with each chosen slot's wanted ingredient, what it was taken for and the match scores).
-- When the portions are set (in the list or in **Portions**) or the list chooses ingredients, each round counts the portions read off the quantity bar. On the last frame the bar must be readable and show from 1 up to the most the round may cook (the least of the portions left, the portions the chosen ingredients allow, and 5). When it cannot be read, it looks twice more and then stops instead of assuming the target. To set the quantity it clicks − or + as many times as the difference in one run, reads the count once after it, and makes up a shortfall with another run, at most 3 runs and 12 clicks in all.
+- When the portions are set (in the list, or with **Cooking Limit** set to **By portions**) or the list chooses ingredients, each round counts the portions read off the quantity bar. On the last frame the bar must be readable and show from 1 up to the most the round may cook (the least of the portions left, the portions the chosen ingredients allow, and 5). When it cannot be read, it looks twice more and then stops instead of assuming the target. To set the quantity it clicks − or + as many times as the difference in one run, reads the count once after it, and makes up a shortfall with another run, at most 3 runs and 12 clicks in all.
 - Below the Proficient tier, the cooking screen has no quantity bar and each cook makes 1 portion. Only when two frames in a row show no quantity bar (no count bubble, no + and no bubble saying how many portions can be cooked) does the task cook and count 1 portion, without setting the quantity, so N portions take N rounds. When the dish reaches Proficient along the way and the bar appears, rounds go back to up to 5. When the cooking record puts the dish at Proficient or above but the screen shows no quantity bar, the task stops and reports that it did not complete.
 - When Start Cooking gets no response, it clicks once more only if the screen stayed on the cooking screen without a focus change, every check passes again and the quantity is unchanged; it never changes ingredients or the quantity before that click. When it cannot tell whether the click started cooking (the window lost focus in between, say), the task stops without counting the round and the log asks you to check the ingredients used in your backpack.
 
@@ -109,9 +110,23 @@ The **Auto-Cook** tab of the Cooking Recipe Workbench lets you line up dishes an
 
 ### Chosen Ingredients
 
-On the tab, or in the task's **Recipe list**, each dish lists its ingredient slots below it, counted from the top of the right side of the cooking screen. For each slot you can pick an ingredient that fits it from a dropdown; slots left at **Game's choice** get the game's own choice. With an inventory record, the dropdown shows how many of each ingredient can be used within the range, most first.
+On the tab, or in the task's **Recipe list**, each dish lists its ingredient slots below it, counted from the top of the right side of the cooking screen. For each slot you can check one or several ingredients that fit it in a dropdown (with a search box when there are many); slots left at **Game's choice** get the game's own choice. With an inventory record, the dropdown shows how many of each ingredient can be used within the range, most first.
 
  Before the first round, the task opens the slot, switches to the ingredient's own tab (shorter than All, which it falls back to when the tab does not show it), reads the stock of that ingredient at each star level within the quality range, takes out what the game placed with the − on its badge, and puts in enough for the round, fewest stars first. In later rounds the game keeps the choice, so the slot is opened again only when the stack used last runs short of a round, but the slot icons are checked before every click of Start Cooking. With a chosen ingredient, no more portions are cooked than its stock holds: when the portions exceed it, the dish stops and the summary says why, because the game would quietly fill the gap with another ingredient while the cooking screen still shows the chosen one. Portions set to 0 cook until the chosen ingredient runs out. When one ingredient is chosen for several slots, each portion takes one from each of them, so the portions it allows are its stock divided by the number of those slots. When the ingredient is not in the list or the swap fails, the dish stops too.
+
+With several ingredients checked for a slot, each round uses only one of them and never mixes them. Ingredients in the inventory record go first, lower quality before higher and then the larger stock; those the record does not have come last. When one falls short of a round, what is left of it is cooked first and the next round uses the next one, until all of them are used up. When slots share an ingredient, the inventory record is used to leave enough of it to the slot that has no other, and the other slots turn to something else. The portions are counted against their stock together: when the record is sure that it is not enough, the dish stops and the summary says why; when the record cannot tell (never scanned, a partial scan, or cells it could not read), as many portions are cooked as there are ingredients for. An ingredient that is not in the list is passed over, and after 5 in a row the ones the record does not have are not tried any more; scan the inventory first in that case. Ingredients above the quality range are not used, and each ingredient keeps its own reserve and star range. Dishes made only in Free cooking and Auto-Explore take the lowest quality and fewest stars among the checked ones.
+
+### Ingredient Groups
+
+When you keep checking the same ingredients, make them a group. Choose **Ingredient groups** at the top of the Auto-Cook or Auto-Explore tab:
+
+- **My groups**: give a new group a name (up to 24 characters), search for ingredients and click them to add them, or add everything found at once. Groups can be edited, copied and deleted, up to 50 of them.
+- **Built in**: Any Fish, Freshwater Fish, Sea Fish, Any Seafood, Crabs, Shrimps, Shellfish, Any Vegetable, Any Fruit, Any Grain and Flowers. Their ingredients follow from the ingredient tags. They cannot be changed, but **Copy and edit** makes a group of your own from one.
+- **Star limit**: each ingredient of a group can be set to 1★ only, 2★ and below, or 3★ and below. A limit replaces Default star levels for that ingredient; without one Default star levels counts. When it is also set under Keep per ingredient, both apply; if that leaves a slot with none of its chosen ingredients, the dish is skipped and the slot is named. Ingredients without star levels have no limit to set.
+
+In each slot's ingredient dropdown the groups come first, with how many of their ingredients fit the slot and how many units can be used in all; a group with nothing that fits is not listed. Groups and single ingredients can be checked together, and an ingredient that comes up more than once goes by its loosest star limit. One group can serve any number of dishes and slots, and changing it changes all of them. Before a group in use is deleted, the workbench says how many dishes use it; their slots then go on with the other ingredients checked, or get the game's choice when there are none.
+
+Groups are saved in `config/cuisine/ingredient_groups.json` in the application data folder, shared by the desktop client and the LAN web page and by every account. The **Recipe list** option of the task can use them too. When the task cannot read this file and the plan uses a group of your own, it cooks nothing and says so in the log.
 
 The Default star levels setting (1★ only, 2★ & below, Any stars) affects only two things: the servings estimated from the stock, and the stock read and the stacks used for a chosen ingredient. An ingredient set under **Keep per ingredient** follows its own settings for both. Slots filled by the game are not limited by it. The estimate also leaves out ingredients above the Ingredient quality setting.
 
@@ -165,3 +180,15 @@ When the cooking record keeps no handbook collection yet (**Sync Collection** wa
 When exploring ends (also when it is stopped or fails), the workbench reads the cooking record again, so the recipes show what was explored, and dishes the record now has as learned (for a Free cooking dish, collected in the handbook) leave the explore list.
 
 The list is saved on this computer apart from the Auto-Cook plan.
+
+## Deciding what to keep after cooking
+
+On Windows, open **Cooking → Dish sales**. Open the sell screen at Glenn's Goods with nothing selected. Click **Scan dishes** and keep the game in front. The scan filters to Food and temporarily selects items to read details. It clears these selections before scrolling to the next page.
+
+Each row represents one stack. Expand it to adjust quantities at each price. Non-dishes and unverified stacks are skipped. For example, if two servings each restore 70 Strength and sell for 31 and 53 Dough, a threshold of 2 keeps the cheaper serving.
+
+- **Strength / Dough** keeps servings at or above the threshold, using the unrounded ratio.
+- **Reserve** counts protected and manually retained servings first, then keeps the highest ratios until the target is met. Whole servings can put you over the target.
+- Protect buffs or perfect dishes, or edit sale quantities per price. Edits override the policy until reset.
+
+**Select for sale** rechecks the target stacks and selects individual servings. Review the selection and confirm the sale yourself. The tool never sells or eats anything. Check for remaining selections after a stop or error. Rescan after changing accounts, inventory or sort order.

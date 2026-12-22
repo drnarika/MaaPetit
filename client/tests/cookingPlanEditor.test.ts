@@ -2,6 +2,7 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SelectDropdownProps } from '@/components/ui/SelectDropdown';
+import type { CookingSlotIngredientsProps } from '@/components/CookingSlotIngredients';
 import type { CuisineRecord } from '@/services/cuisineRecordService';
 import {
   estimateServings,
@@ -11,7 +12,7 @@ import {
   slotCandidates,
   type AutoCookPlanEntry,
 } from '@/utils/cookingAutoCookPlan';
-import { CUISINE_RECIPES, getSlotLabel } from '@/utils/cuisineRecipes';
+import { CUISINE_RECIPES, getCategoryLabel, getRecipeName, getSlotLabel } from '@/utils/cuisineRecipes';
 import type { RecipeStatusInfo } from '@/utils/cuisineRecipeStatus';
 import { makeWorkbenchDom, WorkbenchEvent, type WorkbenchElement } from './stubs/workbenchDom';
 
@@ -30,12 +31,34 @@ vi.mock('@/utils/cookingAutoCookPlan', async (actual) => {
 });
 // Each option of a dropdown is a button, so a choice is one click.
 vi.mock('@/components/ui/SelectDropdown', () => ({
+  useDropdownPosition: ({ open }: { open: boolean }) => ({ position: open ? { top: 0, left: 0 } : null }),
   SelectDropdown: (props: SelectDropdownProps) =>
     React.createElement(
       'div',
       { 'data-select': props.ariaLabel, 'data-value': props.value, 'data-disabled': String(!!props.disabled) },
       props.options.map((option) =>
         React.createElement('button', { key: option.value, type: 'button', 'data-option': option.value, onClick: () => props.onChange(option.value) }, option.label),
+      ),
+    ),
+}));
+// The slot picker (tested in cookingSlotIngredients.test.ts) likewise: an option is a toggle.
+vi.mock('@/components/CookingSlotIngredients', () => ({
+  CookingSlotIngredients: ({ value, options, autoLabel, ariaLabel, onChange, disabled }: CookingSlotIngredientsProps) =>
+    React.createElement(
+      'div',
+      { 'data-select': ariaLabel, 'data-value': value.join(), 'data-disabled': String(!!disabled) },
+      React.createElement('button', { type: 'button', 'data-option': '', onClick: () => onChange([]) }, autoLabel),
+      options.map(({ id, name, stock }) =>
+        React.createElement(
+          'button',
+          {
+            key: id,
+            type: 'button',
+            'data-option': id,
+            onClick: () => onChange(value.includes(id) ? value.filter((other) => other !== id) : [...value, id]),
+          },
+          stock === undefined ? name : `${name}(${stock})`,
+        ),
       ),
     ),
 }));
@@ -125,12 +148,65 @@ describe('the plan list as a controlled component', () => {
       [['菌菇汤', 0, null, 'cook']],
       [['菌菇汤', 0, null, 'cook'], ['时鱼汤', 5, fish, 'cook']],
       [['时鱼汤', 12, fish, 'cook'], ['菌菇汤', 0, null, 'cook']],
-      [['时鱼汤', 5, otherFish, 'cook'], ['菌菇汤', 0, null, 'cook']],
+      [['时鱼汤', 5, [fish, otherFish], 'cook'], ['菌菇汤', 0, null, 'cook']],
     ]);
     // Not learned: the agent skips it; the task options have no auto-explore to send it to.
     expect(find('data-autocook-unlearned', '菌菇汤').textContent).toBe('cookingWorkbench.autoCookUnlearnedSkip');
     expect(find('data-autocook-up', '时鱼汤').getAttribute('disabled')).not.toBeNull();
     expect(html()).toContain('cookingWorkbench.autoCookStockUnknown');
+  });
+
+  it('omits unread fish counts and shortages but shows a measured zero', async () => {
+    const inventory = { ...record({ [otherFish]: [0, 0, 0] }).inventory!, coverage: 'partial' as const };
+    await render(React.createElement(AutoCookPlanList, {
+      entries: entries.slice(0, 1), statusById, inventory, limits: {}, onChange: vi.fn(), emptyText: 'empty',
+    }));
+    const option = (id: string) => find('data-autocook-slot', '0').elements('button')
+      .find((el) => el.getAttribute('data-option') === id);
+    const unread = option(fish)?.textContent;
+    expect(unread).toBeTruthy();
+    expect(unread).not.toMatch(/\(\d+\)$/);
+    expect(option(otherFish)?.textContent).toContain('(0)');
+    expect(html()).not.toContain('autoCookMaterialShort');
+    await render(React.createElement(AutoCookReserveList, {
+      entries: entries.slice(0, 1), reserve: { [fish]: { keep: { 1: 10 } } }, inventory, onChange: vi.fn(),
+    }));
+    const row = find('data-autocook-reserve-item', fish);
+    expect(row.textContent).not.toContain('autoCookReserveHave');
+    expect(row.textContent).not.toContain('autoCookStockUnknown');
+    expect(row.getAttribute('data-autocook-reserve-flag')).toBeNull();
+  });
+
+  it('shows zero and shortages for a missing item on a complete scan', async () => {
+    const inventory = record({}).inventory;
+    await render(React.createElement(AutoCookPlanList, {
+      entries: entries.slice(0, 1), statusById, inventory, limits: {}, onChange: vi.fn(), emptyText: 'empty',
+    }));
+    expect(find('data-option', fish).textContent).toContain('(0)');
+    expect(html()).toContain('autoCookMaterialShort');
+    await render(React.createElement(AutoCookReserveList, {
+      entries: entries.slice(0, 1), reserve: { [fish]: { keep: { 1: 1 } } }, inventory, onChange: vi.fn(),
+    }));
+    expect(find('data-autocook-reserve-item', fish).getAttribute('data-autocook-reserve-flag')).toBe('zero');
+    expect(html()).toContain('autoCookReserveOver');
+  });
+
+  it('shows positive partial counts in the slot, reserve picker and reserve row without claiming a shortage', async () => {
+    const inventory = { ...record({ [fish]: [34, 0, 0] }).inventory!,
+      coverage: 'partial' as const, unread_levels: { [fish]: [2, 3] } };
+    const plan = [{ ...entries[0], portions: 50 }];
+    await render(React.createElement(AutoCookPlanList, {
+      entries: plan, statusById, inventory, limits: { maxStars: 3 }, onChange: vi.fn(), emptyText: 'empty',
+    }));
+    expect(find('data-option', fish).textContent).toContain('(34)');
+    expect(html()).not.toContain('autoCookMaterialShort');
+    const props = { entries: plan, inventory, onChange: vi.fn() };
+    await render(React.createElement(AutoCookReserveList, { ...props, reserve: {} }));
+    await click(find('data-autocook-reserve').elements('button')[0]);
+    expect(html()).toContain('count=34');
+    await render(React.createElement(AutoCookReserveList, { ...props, reserve: { [fish]: { keep: { 1: 4 } } } }));
+    expect(find('data-autocook-reserve-usable').getAttribute('data-autocook-reserve-usable')).toBe('30');
+    expect(html()).not.toContain('autoCookReserveZero');
   });
 
   it('adds dishes from the dropdown; one not learned is added marked as skipped, or handed back to ask', async () => {
@@ -221,7 +297,8 @@ describe('the plan list as a controlled component', () => {
     await type(input('3'), 'inf');
     await type(input('3'), '-1');
     await click(find('data-autocook-reserve-remove', fish));
-    await click(find('data-option', otherFish));
+    await click(find('aria-label', 'cookingWorkbench.autoCookReserveAdd'));
+    await click(find('data-autocook-reserve-option', otherFish));
     expect(onChange.mock.calls.map(([next]) => next)).toEqual([
       { [fish]: { keep: { 1: 3, 2: 7 } } },
       { [fish]: { stars: [1, 2], keep: { 1: 3 } } },
@@ -352,6 +429,28 @@ describe('the task option editor', () => {
     }
   });
 
+  it('does not call an assorted dish "not applicable": it says free cooking, or only that it is not learned', async () => {
+    const [cooked, unseen] = ['家常什锦砂锅', '梦幻什锦烧烤'];
+    const name = (id: string) => getRecipeName(CUISINE_RECIPES.find((recipe) => recipe.id === id)!);
+    const free = getCategoryLabel('free');
+    const statuses = new Map([...statusById, [cooked, info('na')], [unseen, info('na')]]);
+    const collected = new Set([cooked]);
+    await render(React.createElement(AutoCookAddRecipe, { entries: [], statusById: statuses, collected, onChange: vi.fn(), onUnlearned: vi.fn() }));
+    await click(find('data-autocook-browse'));
+    expect(find('data-autocook-result', cooked).textContent).toBe(name(cooked) + free);
+    expect(find('data-autocook-result', unseen).textContent).toBe(`${name(unseen)}cookingWorkbench.autoCookUnlearned`);
+    // A dish of the recipe list still shows both.
+    expect(find('data-autocook-result', '菌菇汤').textContent).toBe(`${name('菌菇汤')}cookingWorkbench.statusLocked· cookingWorkbench.autoCookUnlearned`);
+
+    const planned = sanitizePlan({ entries: [{ recipe: cooked, portions: 1 }, { recipe: '时鱼汤', portions: 1 }] }).entries;
+    await render(React.createElement(AutoCookPlanList, {
+      entries: planned, statusById: statuses, collected, inventory: null, limits: {}, onChange: vi.fn(), emptyText: 'empty',
+    }));
+    expect(find('data-autocook-entry', cooked).textContent).toContain(name(cooked) + free);
+    expect(find('data-autocook-entry', cooked).textContent).not.toContain('·');
+    expect(html()).not.toContain('statusNotApplicable');
+  });
+
   it('estimates the servings from the record within the ranges and the reserve the task sends', async () => {
     // The chosen fish in the first slot limits it; the second slot takes any fish.
     records.state.view = { record: record({ [fish]: [4, 0, 6], [otherFish]: [20, 0, 0] }) };
@@ -394,8 +493,20 @@ describe('the task option editor', () => {
   it('picks reserve ingredients from the dishes of the same task', async () => {
     const editor = props('{}', { kind: 'reserve', params: { plan: planOptionValue(entries.slice(0, 1)) } });
     await render(React.createElement(CookingPlanOptionEditor, editor));
-    await click(find('data-option', fish));
+    const open = () => click(find('aria-label', 'cookingWorkbench.autoCookReserveAdd'));
+    await open();
+    const search = () => find('data-mp-select-menu').elements('input')[0];
+    const option = () => find('data-autocook-reserve-option', fish);
+    const name = option().textContent;
+    await type(search(), 'abc-no-match');
+    expect(find('data-mp-select-menu').textContent).toContain('cookingWorkbench.slotPickerEmpty');
+    await type(search(), name);
+    expect(find('data-mp-select-menu').elements('button').map((el) => el.textContent)).toEqual([name]);
+    await click(option());
     expect(editor.onChange).toHaveBeenCalledWith(JSON.stringify({ [fish]: { keep: {} } }));
+    await open();
+    expect(search().value).toBe('');
+    expect(find('data-autocook-reserve-option', otherFish)).toBeDefined();
     await render(React.createElement(CookingPlanOptionEditor, { ...editor, params: {} }));
     expect(html()).toContain('cookingPlanOption.reserveEmpty');
   });

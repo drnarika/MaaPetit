@@ -14,10 +14,19 @@ use tokio::{sync::watch, time::Instant};
 /// Revocation interrupts live sockets and outstanding preparations.
 #[derive(Clone)]
 pub(super) struct Lease {
+    device_id: String,
     revoked: watch::Receiver<()>,
     renewal: watch::Sender<Option<(String, Instant)>>,
 }
 impl Lease {
+    pub(super) fn active(&self) -> bool {
+        matches!(self.revoked.has_changed(), Ok(false))
+    }
+
+    pub(super) fn publication_scope(&self) -> String {
+        format!("web/{}", self.device_id)
+    }
+
     pub fn renew(&self, run: String) {
         self.renewal.send_replace(Some((run, Instant::now())));
     }
@@ -96,7 +105,7 @@ pub(super) struct Sessions {
     path: Option<PathBuf>,
     registry: Mutex<Registry>,
     /// Wakes the terminal host to provide the next one-use pairing code.
-    pub redeemed: tokio::sync::Notify,
+    redeemed: tokio::sync::Notify,
 }
 
 #[derive(Default)]
@@ -207,6 +216,11 @@ impl Sessions {
             .pair = Some((code.clone(), Instant::now() + Duration::from_secs(600)));
         code
     }
+    /// Wait until the current pairing code has been redeemed.
+    pub(super) async fn wait_redeemed(&self) {
+        self.redeemed.notified().await;
+    }
+
     /// Close existing sockets and deny further requests during shutdown.
     pub fn close(&self) {
         let mut state = self
@@ -328,9 +342,17 @@ impl Sessions {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let active = state.active.get(&verifier(key))?;
         Some(Lease {
+            device_id: active.id.clone(),
             revoked: active.tx.subscribe(),
             renewal: active.renewal.clone(),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn issue_test_lease(&self, device: &str) -> Lease {
+        let code = self.issue();
+        let key = self.redeem(&code, device).unwrap();
+        self.lease(&key).unwrap()
     }
 }
 
@@ -956,6 +978,9 @@ mod tests {
         let code = sessions.issue();
         assert!(sessions.list(None).pairing_seconds_left.is_some());
         let key = sessions.redeem(&code, "browser").unwrap();
+        tokio::time::timeout(Duration::from_secs(1), sessions.wait_redeemed())
+            .await
+            .unwrap();
         assert!(sessions.list(None).pairing_seconds_left.is_none());
         assert!(sessions.redeem(&code, "browser").is_err());
         let lease = sessions.lease(&key).unwrap();

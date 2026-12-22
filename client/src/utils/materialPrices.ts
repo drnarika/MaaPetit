@@ -3,12 +3,10 @@
  *
  * 数据源（与 Python/Rust 端共享同一份 JSON）：`resource/data/material_prices.json`，616 条材料的回收价
  * （生物含 1/2/3 星三档）与商店购买价。
- * 材料单价：商店直售食材（肉/蛋/奶）按购买价（10 碎钱），其余按 1 星回收价。
  */
 
 import rawMaterialPrices from '@resource-data/material_prices.json';
 import type { CookingApplianceId, IngredientId, IngredientSlot } from './cuisineRecipes';
-import { matchesPinyinText } from './pinyinSearch';
 
 export type MaterialCategory =
   | 'aquatic'
@@ -89,21 +87,6 @@ export function getMaterialSellPrice(
     return entry.sellPrices[star - 1];
   }
   return entry.sellPrices[0];
-}
-
-/**
- * 获取料理计算口径下的材料单价（碎钱）：
- * - 商店直售食材（肉/蛋/奶）按购买价（10 碎钱）
- * - 其余材料按指定星级回收价（默认 1 星）
- */
-export function getMaterialCookingCost(
-  entry: MaterialPriceEntry,
-  star: MaterialStar = 1,
-): number {
-  if (entry.buyPrice !== undefined) {
-    return entry.buyPrice;
-  }
-  return getMaterialSellPrice(entry, star);
 }
 
 /** 不能放进榨汁机的食材标签（游戏内实测；荤菜里贝类、蛋能放，奶本来就有榨汁机菜谱在用） */
@@ -213,20 +196,4 @@ export function getSlotCandidateMaterials(
   }
   writeSlotCache(SLOT_CANDIDATE_CACHE, slot, appliance, result);
   return result;
-}
-
-/** 按中文名 / 全拼 / 拼音首字母 / 中拼混输（不区分大小写、包含匹配）过滤材料列表 */
-export function searchMaterials(
-  query: string,
-  pool: readonly MaterialPriceEntry[] = MATERIAL_PRICES,
-): readonly MaterialPriceEntry[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return pool;
-  return pool.filter(
-    (m) =>
-      m.name.includes(q) ||
-      m.pinyin.includes(q) ||
-      m.pinyinInitials.includes(q) ||
-      matchesPinyinText(m.name, q),
-  );
 }

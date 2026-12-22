@@ -27,10 +27,10 @@ import numpy as np
 
 from maapetit.agent.game_view import hud_x
 from maapetit.agent.img_types import Frame
-from maapetit.agent.next.l1 import NOT_SENT, REPEAT_INTERVAL, BasicOps, Command, Observation
+from maapetit.agent.next.l1 import NOT_SENT, REPEAT_INTERVAL, STALE, BasicOps, Command, Observation
 from maapetit.agent.next.l1.ops import text_key
 
-from .cooking_ingredients import INVENTORY_TABS, SWATCHES, minus_centers, stack_stars
+from .cooking_ingredients import INVENTORY_TABS, SWATCHES, minus_centers, stack_stars, star_mask
 from .cooking_inventory import (
     FREE_LIST,
     MIN_THUMB_DRAG,
@@ -45,6 +45,7 @@ from .cooking_inventory import (
     thumb_step,
 )
 from .cooking_resources import IngredientPictures
+from .cooking_stove import VK_ESCAPE
 
 TITLE_ROI = (100, 26, 260, 40)  # 需放入<类>, top left
 # A slot that takes one ingredient opens a list titled 当前菜谱需要<名> instead (realtest 2026-12-20).
@@ -69,6 +70,8 @@ SLOT_COUNT_BOX = (-8, 14, 52, 22)  # "placed/portions" under a slot icon, from i
 EMPTY_SLOT_RADIUS = 25  # an empty slot is a dark disc with the category's outline and no count
 EMPTY_SLOT_DARK = 0.5
 BADGE_TO_CELL = (-13, 24)  # a stack's centre from its minus badge
+DETAIL_NAME_AREA = (422, 193, 655, 231)  # panel corners of the name on the selected card
+DETAIL_STARS_AREA = (403, 91, 466, 139)  # stars at the top left of the card
 POPUP_AREA = (520, 90, 760, 700)  # where the "− n +" bar opens, right of the list
 POPUP_SPAN = 221  # from its "−" to its "+"
 STEP_DELAY = 0.18
@@ -423,6 +426,43 @@ class IngredientPicker:
                           observation.panel_point(px + BADGE_TO_CELL[0], py + BADGE_TO_CELL[1])))
         return found
 
+    def uncover_badge(self, observation: Observation) -> None:
+        """Move the cursor from the last minus button to the list header, without clicking."""
+        if self._ops.can_move:
+            self._ops.move(*observation.panel_point(*TITLE_ROI[:2]), basis=observation)
+
+    def detail_stars(self, observation: Observation, name: str, candidates: Sequence[str]) -> int | None:
+        """Read the star marks beside the ingredient picture, only on the named detail card."""
+        x, y = observation.panel_point(*DETAIL_NAME_AREA[:2])
+        right, bottom = observation.panel_point(*DETAIL_NAME_AREA[2:])
+        sx, sy = observation.scales
+        hits = self._ops.read(observation.frame, (x, y, right - x, bottom - y), zoom=2.0,
+                              width_scale=sy / sx, min_score=0.90)
+        labels = {text_key(hit.text) for hit in hits}
+        actual = next((candidate for candidate in candidates if text_key(candidate) in labels), None)
+        if actual is None:
+            return None
+        if actual != name:
+            raise DetectionFailed(f"详情显示「{actual}」，与所选「{name}」不符")
+        x, y = observation.panel_point(*DETAIL_STARS_AREA[:2])
+        right, bottom = observation.panel_point(*DETAIL_STARS_AREA[2:])
+        corner = observation.frame[y:bottom, x:right]
+        if corner.size == 0:
+            return None
+        x0, y0, x1, y1 = DETAIL_STARS_AREA
+        patch = cv2.resize(corner, (x1 - x0, y1 - y0))
+        bright = star_mask(patch, detail=True)
+        stats = cv2.connectedComponentsWithStats(bright)[2]
+        marks = sum(3 <= w <= 12 and 3 <= h <= 12 and abs(w - h) <= 4 and 12 <= area <= 95
+                    for _, _, w, h, area in stats[1:])
+        return int(marks) if 1 <= marks <= 3 else None
+
+    def check_ingredient(self, observation: Observation, name: str, stars: int, candidates: Sequence[str]) -> bool:
+        marks = self.detail_stars(observation, name, candidates)
+        if marks is not None and marks != stars:
+            raise DetectionFailed(f"放料后「{name}」详情显示 {marks}★，与列表的 {stars}★ 不符")
+        return marks == stars
+
     def popup(self, observation: Observation) -> PopupBar | None:
         """The ``− n +`` bar of the stack just clicked: its "+" is a white cross on a dark disc."""
         frame = observation.frame
@@ -510,12 +550,21 @@ class IngredientPicker:
         """Click where ``locate`` finds the target, aiming again on a new picture when stale (``aim``)."""
         return aim(self._ops, observation, locate, delay=delay, action="点选食材")
 
-    def back(self, observation: Observation) -> Command:
+    def back(self, observation: Observation, *, retry: bool = False) -> Command:
         """Leave the list through its back arrow, aimed from ``observation`` (again from a new
         picture when stale)."""
-        def arrow(seen: Observation) -> tuple[int, int]:
+        def arrow(seen: Observation) -> tuple[int, int] | None:
+            # The same corner exits the stove once the picker has closed.
+            if seen is not observation and not self.is_open(seen):
+                return None
             return hud_x(BACK_HUD[0], seen.scales[0]), round(BACK_HUD[1] * seen.scales[1])
 
+        if retry:
+            # A floating window may cover the arrow. The caller has confirmed
+            # the picker title again after waiting for the first click to settle.
+            if not self._ops.is_current(observation):
+                return STALE
+            return self._ops.press(VK_ESCAPE, post_delay=0.25)
         return aim(self._ops, observation, arrow, delay=0.5, action="关闭食材列表")[0]
 
     def now(self) -> float:

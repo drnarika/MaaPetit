@@ -14,9 +14,9 @@ and ``cooking_free`` take their numbers from here.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Any, Literal
 
 from maapetit.agent.next.l2.cooking_stove import MAX_BATCH
 
@@ -61,6 +61,15 @@ class Reserve:
         if stars == NO_STARS:
             return self.stars is None and not any(self.keep[1:])
         return stars in self.stars if self.stars is not None else stars <= max_stars
+
+    def capped(self, stars: int) -> "Reserve":
+        """Also held to ``stars`` stars and fewer, within a star range of its own. Only for a
+        material with star levels, and not for the old format, which knows no levels."""
+        return replace(self, stars=tuple(level for level in (self.stars or STAR_LEVELS) if level <= stars))
+
+    def levels(self, max_stars: int = 3) -> tuple[int, ...]:
+        """The star levels ``allows`` lets in, 0 for a stack showing none."""
+        return tuple(stars for stars in (NO_STARS, *STAR_LEVELS) if self.allows(stars, max_stars))
 
     def kept(self, stars: int) -> int:
         """Units to leave of star level ``stars``."""
@@ -227,6 +236,20 @@ def portions_from_stock(stocks: Iterable[tuple[int | None, int]]) -> int:
     """Portions the chosen ingredients allow, from (usable units, slots it is chosen for) of
     each chosen slot; an unread stock allows none."""
     return min(((usable or 0) // max(1, uses) for usable, uses in stocks), default=0)
+
+
+def slots_out(slots: Iterable[tuple[int, Hashable]], left: Mapping[Any, int]) -> tuple[int, ...]:
+    """The slots that need another ingredient, from (slot, what is chosen for it: an ingredient and
+    its star levels) and the units ``left`` of those to look at. None left: every slot chosen for
+    it. Some left, but not a unit for each of them: only the last one, so that the others go on
+    with what is left."""
+    using: dict[Hashable, list[int]] = {name: [] for name in left}
+    for index, name in slots:
+        if name in using:
+            using[name].append(index)
+    out = [index for name, indexes in using.items() if left[name] < len(indexes)
+           for index in (sorted(indexes) if left[name] <= 0 else [max(indexes)])]
+    return tuple(sorted(out))
 
 
 def portions_left(*, target: int, done: int, stock_limit: int | None = None, cooked: int = 0) -> int | None:

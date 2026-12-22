@@ -103,10 +103,7 @@ async fn prepare(
         .and_then(parse_repository)
         .unwrap_or_else(|| "architect9331/MaaPetit".to_string());
     let url = format!("https://api.github.com/repos/{repository}/releases/tags/v{version}");
-    let proxy = config.snapshot().value["settings"]["proxy"]["url"]
-        .as_str()
-        .filter(|v| !v.is_empty())
-        .map(str::to_owned);
+    let proxy = config.update_proxy()?;
     let mut client = reqwest::Client::builder()
         .user_agent("MaaPetit")
         .timeout(std::time::Duration::from_secs(25))

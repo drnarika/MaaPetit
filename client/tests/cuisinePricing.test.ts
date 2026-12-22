@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   MATERIAL_PRICES,
   getMaterialByName,
-  getMaterialCookingCost,
   getMaterialSellPrice,
   getSlotCandidateMaterials,
-  searchMaterials,
 } from '@/utils/materialPrices';
 import { CUISINE_RECIPES, filterRecipes, type CuisineRecipe } from '@/utils/cuisineRecipes';
 
@@ -53,20 +51,14 @@ describe('materialPrices dataset', () => {
       expect(item).toBeDefined();
       expect(getMaterialSellPrice(item!, 1)).toBe(2);
       expect(item!.buyPrice).toBe(10);
-      expect(getMaterialCookingCost(item!, 1)).toBe(10);
     }
   });
 });
 
-describe('material pinyin search', () => {
-  it('matches by Chinese name, full pinyin, initials, and prefixes (case-insensitive)', () => {
+describe('material pinyin', () => {
+  it('has a full pinyin and initials for every material', () => {
     expect(MATERIAL_PRICES.every((m) => /^[a-z]+$/.test(m.pinyin))).toBe(true);
     expect(MATERIAL_PRICES.every((m) => /^[a-z]+$/.test(m.pinyinInitials))).toBe(true);
-    for (const query of ['草鱼', 'caoyu', 'cy', 'CAO']) {
-      expect(searchMaterials(query).some((m) => m.name === '草鱼'), query).toBe(true);
-    }
-    // 空查询返回全部
-    expect(searchMaterials('  ').length).toBe(MATERIAL_PRICES.length);
   });
 });
 

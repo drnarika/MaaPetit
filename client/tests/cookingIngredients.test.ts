@@ -27,14 +27,14 @@ it('finds optimal rounding across all fish and star prices with a 2 Dough fruit'
   expect([40, 41, 42, 43, 44].map(p => perfectSale(p + 2).adjustment)).toEqual([-0.4, 0.4, 0.2, 0, -0.2]);
 });
 
-it('renders the sale picker without workbench selection callbacks', () => {
+it('renders one ingredient picker per slot in the sale estimate', () => {
   const recipe = CUISINE_RECIPES.find(r => r.id === '果香鱼壶')!;
   const html = renderToStaticMarkup(createElement(CookingHandbookDetail, {
     recipe, owned: new Set<string>(), buff: null,
     onToggleOwned: () => {}, onRecipe: () => {}, onIngredient: () => {},
   }));
   const section = html.match(/<details[^>]*>.*?<\/details>/s)?.[0] ?? '';
-  expect(section.match(/aria-haspopup="listbox"/g)).toHaveLength(2);
+  expect(section.match(/data-slot-ingredients=""/g)).toHaveLength(2);
 });
 
 it('uses translated names for basic ingredients outside the handbook packs', () => {

@@ -10,6 +10,7 @@ import {
   addPlanEntry,
   asCookPlan,
   asExplorePlan,
+  dropPlanGroup,
   explorePlannable,
   plannable,
   loadAutoCookPlan,
@@ -46,6 +47,8 @@ export interface AutoCookPlanState {
   /** 设一种食材的保留数量（按星级，见 ReserveEntry）；null 表示从列表里去掉 */
   setReserve: (material: string, value: ReserveValue | null) => void;
   setStopWhenFull: (value: boolean) => void;
+  /** 食材组删掉后，从用到它的格子里去掉 */
+  dropGroup: (ref: string) => void;
   clear: () => void;
 }
 
@@ -84,6 +87,7 @@ function createPlanStore(
           reserve: value === null ? removeReserve(plan.reserve, material) : { ...plan.reserve, [material]: value },
         })),
       setStopWhenFull: (stopWhenFull) => update((plan) => ({ ...plan, stopWhenFull })),
+      dropGroup: (ref) => update((plan) => ({ ...plan, entries: dropPlanGroup(plan.entries, ref) })),
       clear: () => update((plan) => ({ ...plan, entries: [] })),
     };
   });

@@ -20,6 +20,7 @@ import { useExplorationStore } from '@/services/explorationService';
 import { SelectionIndicator } from '@/components/ui/SelectionIndicator';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { MinimapToolbarButtons } from '../MinimapToolbarButtons';
+import { IslandToolbarButton } from '../IslandToolbarButton';
 import { TopBarUpdateIndicator } from '../TopBarUpdateIndicator';
 import { IntegrityBadge } from './IntegrityNotice';
 import { WindowPinControl } from './WindowPinControl';
@@ -327,7 +328,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
         </div>
         <div className={clsx(
           'relative z-[1] grid justify-items-center',
-          collapsed ? 'grid-cols-1 gap-1' : 'grid-cols-5',
+          collapsed ? 'grid-cols-1 gap-1' : 'grid-cols-4',
         )}>
           <Tooltip
             content={connectionPill.label}
@@ -356,6 +357,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
           </Tooltip>
           {tauriRuntime && (
             <>
+              <IslandToolbarButton />
               <MinimapToolbarButtons placement="sidebar" collapsed={collapsed} />
               <WindowPinControl collapsed={collapsed} />
             </>
