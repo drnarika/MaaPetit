@@ -1,7 +1,7 @@
-"""Helpers for personal fork nightly rebase, branding injection, and macOS self-update.
+"""Helpers for personal fork nightly sync, branding injection, and macOS self-update.
 
 Keeps all fork-specific version/update-source mutations ephemeral inside CI build checkouts so
-daily rebases onto upstream `architect9331/MaaPetit:main` stay conflict-free.
+daily merges of upstream `architect9331/MaaPetit:main` stay conflict-free.
 """
 from __future__ import annotations
 

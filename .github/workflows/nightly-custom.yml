@@ -1,4 +1,4 @@
-name: Nightly Custom Rebase & Build
+name: Nightly Custom Merge & Build
 
 on:
   schedule:
@@ -11,8 +11,8 @@ on:
         required: false
         type: boolean
         default: true
-      skip_rebase:
-        description: 'Skip rebasing onto upstream main and build the current custom HEAD as-is.'
+      skip_sync:
+        description: 'Skip merging upstream main and build the current custom HEAD as-is.'
         required: false
         type: boolean
         default: false
@@ -41,7 +41,7 @@ env:
 
 jobs:
   sync:
-    name: Sync Upstream, Rebase & Plan Nightly
+    name: Sync Upstream, Merge & Plan Nightly
     if: github.repository != 'architect9331/MaaPetit'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -65,12 +65,12 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.NIGHTLY_PUSH_TOKEN || github.token }}
 
-      - name: Rebase onto upstream main and compute nightly version
+      - name: Merge upstream main and compute nightly version
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.force_build || false }}
-          SKIP_REBASE: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_rebase || false }}
+          SKIP_SYNC: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_sync || false }}
           WANT_WINDOWS: ${{ github.event_name != 'workflow_dispatch' || inputs.build_windows }}
           WANT_MACOS: ${{ github.event_name != 'workflow_dispatch' || inputs.build_macos }}
         run: |
@@ -84,27 +84,27 @@ jobs:
           UPSTREAM_SHA="$(git rev-parse FETCH_HEAD)"
           BEFORE_SHA="$(git rev-parse HEAD)"
           echo "Upstream main HEAD: ${UPSTREAM_SHA}"
-          echo "Custom branch HEAD before rebase: ${BEFORE_SHA}"
+          echo "Custom branch HEAD before sync: ${BEFORE_SHA}"
 
-          if [ "${SKIP_REBASE}" != "true" ]; then
+          if [ "${SKIP_SYNC}" != "true" ]; then
             if git merge-base --is-ancestor "${UPSTREAM_SHA}" HEAD; then
               echo "Custom branch already contains latest upstream main."
             else
-              echo "Rebasing ${CUSTOM_BRANCH} onto upstream/main (${UPSTREAM_SHA})..."
-              if ! git rebase "${UPSTREAM_SHA}"; then
+              echo "Merging upstream/main (${UPSTREAM_SHA}) into ${CUSTOM_BRANCH}..."
+              if ! git merge --no-edit --no-ff "${UPSTREAM_SHA}"; then
                 CONFLICTS="$(git diff --name-only --diff-filter=U || true)"
-                git rebase --abort || true
-                TITLE="Nightly rebase conflict with upstream main"
-                BODY="$(printf 'Automatic rebase of `%s` onto `%s@main` (`%s`) failed due to merge conflicts.\n\n### Conflicting files\n```\n%s\n```\n\n### How to resolve locally\n```bash\ngit fetch origin main\ngit checkout %s\ngit rebase origin/main\n# resolve conflicts, then:\ngit push --force-with-lease fork %s\n```\n\nWorkflow run: %s/actions/runs/%s\n' \
-                  "${CUSTOM_BRANCH}" "${UPSTREAM_REPO}" "${UPSTREAM_SHA}" "${CONFLICTS:-unknown}" \
-                  "${CUSTOM_BRANCH}" "${CUSTOM_BRANCH}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "${GITHUB_RUN_ID}")"
+                git merge --abort || true
+                TITLE="Nightly sync conflict with upstream main"
+                BODY="$(printf 'Automatic merge of `%s@main` (`%s`) into `%s` failed due to merge conflicts.\n\n### Conflicting files\n```\n%s\n```\n\n### How to resolve locally\n```bash\ngit fetch fork %s\ngit fetch origin main\ngit checkout %s\ngit merge --no-edit origin/main\n# resolve conflicts, git add them, then:\ngit commit --no-edit\ngit push fork %s\n```\n\nWorkflow run: %s/actions/runs/%s\n' \
+                  "${UPSTREAM_REPO}" "${UPSTREAM_SHA}" "${CUSTOM_BRANCH}" "${CONFLICTS:-unknown}" \
+                  "${CUSTOM_BRANCH}" "${CUSTOM_BRANCH}" "${CUSTOM_BRANCH}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" "${GITHUB_RUN_ID}")"
                 EXISTING_ISSUE="$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open --search "in:title \"${TITLE}\"" --json number --jq '.[0].number // empty' 2>/dev/null || true)"
                 if [ -n "${EXISTING_ISSUE}" ]; then
                   gh issue comment "${EXISTING_ISSUE}" --repo "${GITHUB_REPOSITORY}" --body "${BODY}" || true
                 else
                   gh issue create --repo "${GITHUB_REPOSITORY}" --title "${TITLE}" --body "${BODY}" || true
                 fi
-                echo "::error::Rebase onto upstream/main conflicted. Opened/updated issue in ${GITHUB_REPOSITORY}."
+                echo "::error::Merge of upstream/main conflicted. Opened/updated issue in ${GITHUB_REPOSITORY}."
                 exit 1
               fi
             fi
@@ -112,8 +112,8 @@ jobs:
 
           AFTER_SHA="$(git rev-parse HEAD)"
           if [ "${AFTER_SHA}" != "${BEFORE_SHA}" ]; then
-            echo "Pushing rebased ${CUSTOM_BRANCH} (${BEFORE_SHA} -> ${AFTER_SHA})..."
-            git push "--force-with-lease=refs/heads/${CUSTOM_BRANCH}:${BEFORE_SHA}" origin "HEAD:refs/heads/${CUSTOM_BRANCH}"
+            echo "Pushing merged ${CUSTOM_BRANCH} (${BEFORE_SHA} -> ${AFTER_SHA})..."
+            git push origin "HEAD:refs/heads/${CUSTOM_BRANCH}"
           fi
 
           LAST_BUILT_SHA="$(gh release list --repo "${GITHUB_REPOSITORY}" --limit 15 --json tagName,isDraft --jq '.[] | select(.isDraft == false and (.tagName | contains("-nightly."))) | .tagName' | head -n 1 | xargs -r -I{} gh release view {} --repo "${GITHUB_REPOSITORY}" --json body --jq '.body' | sed -n 's/.*<!-- nightly-sha: \([0-9a-f]\{7,40\}\) -->.*/\1/p' | head -n 1 || true)"
@@ -154,7 +154,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
-      - name: Checkout rebased custom commit
+      - name: Checkout synced custom commit
         uses: actions/checkout@v6
         with:
           ref: ${{ needs.sync.outputs.sha }}
@@ -260,7 +260,7 @@ jobs:
         id: runner
         run: echo "acquired=true" >> "${GITHUB_OUTPUT}"
 
-      - name: Checkout rebased custom commit
+      - name: Checkout synced custom commit
         uses: actions/checkout@v6
         with:
           ref: ${{ needs.sync.outputs.sha }}
@@ -334,7 +334,7 @@ jobs:
         id: runner
         run: echo "acquired=true" >> "${GITHUB_OUTPUT}"
 
-      - name: Checkout rebased custom commit
+      - name: Checkout synced custom commit
         uses: actions/checkout@v6
         with:
           ref: ${{ needs.sync.outputs.sha }}
@@ -403,7 +403,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Checkout rebased custom commit (for release notes)
+      - name: Checkout synced custom commit (for release notes)
         uses: actions/checkout@v6
         with:
           ref: ${{ needs.sync.outputs.sha }}
@@ -454,7 +454,7 @@ jobs:
           UPSTREAM_TOP="$(git log --oneline -n 5 "${UPSTREAM_SHA}" 2>/dev/null || echo "${UPSTREAM_SHA}")"
 
           cat > /tmp/release_notes.md <<EOF
-          Personal nightly build auto-rebased from \`${UPSTREAM_REPO}@main\` (\`${UPSTREAM_VERSION}\`).
+          Personal nightly build auto-merged from \`${UPSTREAM_REPO}@main\` (\`${UPSTREAM_VERSION}\`).
 
           ### Custom Commits on Top of Upstream
           \`\`\`
