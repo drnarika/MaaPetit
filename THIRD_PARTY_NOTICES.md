@@ -37,6 +37,8 @@ JS 和 Rust 依赖的精确版本见 `client/pnpm-lock.yaml` 和 `client/src-tau
 
 搭配计算的服装属性、成长曲线、套装及关卡资料参考[无暖助手](https://nuan5.pro/score-calculate)，按本地游戏物品目录中的名称、部位和明确的变色对应关系建立映射。评分逻辑由本项目独立实现，参考该站公开的属性、标签、加成和取整规则。资料日期、来源链接及参考脚本的 SHA-256 记录于 `resource/data/wardrobe_scoring.json`；游戏数据权利归相应权利人。
 
+「星空街市」侧栏图标（`client/src/assets/icons/nav-minigames.webp`）取自 gameta.gg 星布谷地资料站的 `mc/ui/title.webp`，随客户端离线提供，图标权利归相应权利人。
+
 `resource/data/cuisine_ingredient_icons.npz` 的料理食材识别缩略图和 `resource/data/cuisine_dish_icons.npz` 的菜品识别缩略图（`--dishes`）由 `scripts/build_cuisine_atlas.py` 依据 `client/src/data/aggregatorWikiIcons.json` 从 [星布谷地 BWIKI](https://wiki.biligame.com/xbgd/) 公开图标缩略生成，仅用于本地离线的食材与菜谱卡片视觉识别；相关游戏图标与数据权利归相应权利人。
 
 `client/src/data/handbook/viNames.json` 的越南语图鉴名称（友邻、鱼类、昆虫、赶海生物、作物、花卉与菜谱）以及 `client/src/data/aggregatorViNames.json` 的聚合站物品越南语名称（家具、服饰、套装、树木与材料）由 `scripts/sync_handbook_vi_names.py` 从 [gameta.gg 星布谷地越南语资料站](https://gameta.gg/petit-planet/vi/) 公开页面整理，仅用于越南语界面显示与检索；`client/src/data/handbook/viDescriptions.json` 与 `client/src/data/handbook/locales/` 下的多语言图鉴名称与生物/料理说明（`en.json`、`zh-TW.json`、`ja.json`、`ko.json`、`jaDescriptions.json`、`koDescriptions.json`）由 `scripts/sync_handbook_locales.py` 从 [gameta.gg 星布谷地多语言资料站](https://gameta.gg/petit-planet/) 公开页面整理，仅用于多语言图鉴与工作台显示及检索；`client/src/data/gametaItemNames.json` 的国际服社区市场数字物品 ID 与中文名称映射，以及 `client/src/data/aggregator/locales/` 下的多语言社区市场物品名称（`en.json`、`zh-TW.json`、`ja.json`、`ko.json`）与 `client/src/data/aggregatorViNames.json` 的补充条目由 `scripts/sync_gameta_item_names.py` 从 [gameta.gg 星布谷地资料站](https://gameta.gg/petit-planet/) 公开数据整理，仅用于多区服社区市场多语言展示与检索；游戏数据权利归相应权利人。

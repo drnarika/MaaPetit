@@ -3751,6 +3751,7 @@ export default {
       starsea: '별바다',
       marketShort: '커뮤니티',
       assistShort: '도우미',
+      minigames: '은하 바자르',
       album: '앨범',
       docs: '문서',
       communityAndTools: '커뮤니티 및 도구',

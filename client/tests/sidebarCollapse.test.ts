@@ -38,6 +38,18 @@ function listSourceFiles(dir: string): string[] {
 
 const LOCALE_FILES = ['zh-CN', 'en-US', 'zh-TW', 'ja-JP', 'ko-KR'] as const;
 
+describe('Galactic Bazaar navigation', () => {
+  it('places the local minigames icon immediately below assist and opens its own page', () => {
+    const pages = [...sidebar.matchAll(/page: '([^']+)'/g)].map(match => match[1]);
+    const index = pages.indexOf('assist');
+    expect(pages.slice(index, index + 3)).toEqual(['assist', 'minigames', 'album']);
+    expect(sidebar).toContain('iconSrc: GAME_ICONS.minigames');
+    expect(appShell).toContain('<MiniGamesPage />');
+    expect(readFileSync(join(SRC_DIR, 'components/ResidentAssistModal.tsx'), 'utf8')).not.toContain('StoryAuctionPanel');
+    expect(readFileSync(join(SRC_DIR, 'components/MiniGamesPage.tsx'), 'utf8')).toContain('<StoryAuctionPanel />');
+  });
+});
+
 describe('desktop navigation collapse', () => {
   it('defines the collapsed width and keeps no seam handle outside the rail', () => {
     expect(css).toMatch(/--mp-sidebar-collapsed-width:\s*56px;/);

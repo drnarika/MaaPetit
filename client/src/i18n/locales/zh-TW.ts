@@ -3721,6 +3721,7 @@ export default {
       starsea: '星海探索',
       marketShort: '聚合站',
       assistShort: '常駐輔助',
+      minigames: '星空街市',
       album: '本機相簿',
       docs: '文件',
       communityAndTools: '社群與工具',

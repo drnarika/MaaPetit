@@ -131,6 +131,15 @@
               }
             },
             {
+              "slug": "manual/features/minigames",
+              "file": "manual/features/minigames.md",
+              "title": { "zh-cn": "星空街市", "en-us": "Galactic Bazaar" },
+              "description": {
+                "zh-cn": "使用梗力收购助手手动导入故事、逐条复制或按发言阶段自动发送。",
+                "en-us": "Paste your stories, then copy individually or auto-send by speech phase."
+              }
+            },
+            {
               "slug": "manual/features/workbenches",
               "file": "manual/features/workbenches.md",
               "title": { "zh-cn": "内置规划工作台", "en-us": "Planning Workbenches" },
@@ -363,6 +372,7 @@
       "自动做菜": "manual/features/cooking",
       "安全自动做菜": "manual/features/cooking",
       "常驻辅助": "manual/features/resident-assist",
+      "星空街市": "manual/features/minigames",
       "内置规划工作台": "manual/features/workbenches",
       "农作物与堆肥规划工作台": "manual/features/workbenches",
       "花朵杂交工作台": "manual/features/workbenches",
@@ -384,6 +394,7 @@
       "auto-cooking": "manual/features/cooking",
       "safe-auto-cooking": "manual/features/cooking",
       "resident-assist": "manual/features/resident-assist",
+      "minigames": "manual/features/minigames",
       "built-in-planning-workbenches": "manual/features/workbenches",
       "settings-personalization": "manual/settings",
       "settings--personalization": "manual/settings",
